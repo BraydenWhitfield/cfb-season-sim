@@ -270,9 +270,14 @@ def _actual(client, year, ccg_by_conf, post):
             ranking = [{"rank": r["rank"], "team": r["school"]}
                        for r in sorted(polls[0]["ranks"], key=lambda r: r["rank"])]
             break
+    title_games = [{"conference": c, "home": g["homeTeam"], "away": g["awayTeam"],
+                    "home_pts": g["homePoints"], "away_pts": g["awayPoints"],
+                    "neutral": bool(g["neutralSite"])}
+                   for c, g in sorted(ccg_by_conf.items())]
     return {
         "note": "Real outcomes for validation only. Simulators must not read this file.",
         "conference_champions": champs,
+        "conference_title_games": title_games,
         "cfp_field": field,
         "final_committee_ranking": ranking,
     }

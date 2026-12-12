@@ -1,0 +1,204 @@
+{
+  "note": "Real outcomes for validation only. Simulators must not read this file.",
+  "conference_champions": {
+    "ACC": "Clemson",
+    "American Athletic": "Army",
+    "Big 12": "Arizona State",
+    "Big Ten": "Oregon",
+    "Conference USA": "Jacksonville State",
+    "Mid-American": "Ohio",
+    "Mountain West": "Boise State",
+    "SEC": "Georgia",
+    "Sun Belt": "Marshall"
+  },
+  "conference_title_games": [
+    {
+      "conference": "ACC",
+      "home": "SMU",
+      "away": "Clemson",
+      "home_pts": 31,
+      "away_pts": 34,
+      "neutral": true
+    },
+    {
+      "conference": "American Athletic",
+      "home": "Army",
+      "away": "Tulane",
+      "home_pts": 35,
+      "away_pts": 14,
+      "neutral": false
+    },
+    {
+      "conference": "Big 12",
+      "home": "Arizona State",
+      "away": "Iowa State",
+      "home_pts": 45,
+      "away_pts": 19,
+      "neutral": true
+    },
+    {
+      "conference": "Big Ten",
+      "home": "Oregon",
+      "away": "Penn State",
+      "home_pts": 45,
+      "away_pts": 37,
+      "neutral": true
+    },
+    {
+      "conference": "Conference USA",
+      "home": "Jacksonville State",
+      "away": "Western Kentucky",
+      "home_pts": 52,
+      "away_pts": 12,
+      "neutral": false
+    },
+    {
+      "conference": "Mid-American",
+      "home": "Miami (OH)",
+      "away": "Ohio",
+      "home_pts": 3,
+      "away_pts": 38,
+      "neutral": true
+    },
+    {
+      "conference": "Mountain West",
+      "home": "Boise State",
+      "away": "UNLV",
+      "home_pts": 21,
+      "away_pts": 7,
+      "neutral": false
+    },
+    {
+      "conference": "SEC",
+      "home": "Texas",
+      "away": "Georgia",
+      "home_pts": 19,
+      "away_pts": 22,
+      "neutral": true
+    },
+    {
+      "conference": "Sun Belt",
+      "home": "Louisiana",
+      "away": "Marshall",
+      "home_pts": 3,
+      "away_pts": 31,
+      "neutral": false
+    }
+  ],
+  "cfp_field": [
+    "Arizona State",
+    "Boise State",
+    "Clemson",
+    "Georgia",
+    "Indiana",
+    "Notre Dame",
+    "Ohio State",
+    "Oregon",
+    "Penn State",
+    "SMU",
+    "Tennessee",
+    "Texas"
+  ],
+  "final_committee_ranking": [
+    {
+      "rank": 1,
+      "team": "Oregon"
+    },
+    {
+      "rank": 2,
+      "team": "Georgia"
+    },
+    {
+      "rank": 3,
+      "team": "Texas"
+    },
+    {
+      "rank": 4,
+      "team": "Penn State"
+    },
+    {
+      "rank": 5,
+      "team": "Notre Dame"
+    },
+    {
+      "rank": 6,
+      "team": "Ohio State"
+    },
+    {
+      "rank": 7,
+      "team": "Tennessee"
+    },
+    {
+      "rank": 8,
+      "team": "Indiana"
+    },
+    {
+      "rank": 9,
+      "team": "Boise State"
+    },
+    {
+      "rank": 10,
+      "team": "SMU"
+    },
+    {
+      "rank": 11,
+      "team": "Alabama"
+    },
+    {
+      "rank": 12,
+      "team": "Arizona State"
+    },
+    {
+      "rank": 13,
+      "team": "Miami"
+    },
+    {
+      "rank": 14,
+      "team": "Ole Miss"
+    },
+    {
+      "rank": 15,
+      "team": "South Carolina"
+    },
+    {
+      "rank": 16,
+      "team": "Clemson"
+    },
+    {
+      "rank": 17,
+      "team": "BYU"
+    },
+    {
+      "rank": 18,
+      "team": "Iowa State"
+    },
+    {
+      "rank": 19,
+      "team": "Missouri"
+    },
+    {
+      "rank": 20,
+      "team": "Illinois"
+    },
+    {
+      "rank": 21,
+      "team": "Syracuse"
+    },
+    {
+      "rank": 22,
+      "team": "Army"
+    },
+    {
+      "rank": 23,
+      "team": "Colorado"
+    },
+    {
+      "rank": 24,
+      "team": "UNLV"
+    },
+    {
+      "rank": 25,
+      "team": "Memphis"
+    }
+  ]
+}

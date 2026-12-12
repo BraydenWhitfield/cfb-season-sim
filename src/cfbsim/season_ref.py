@@ -27,6 +27,7 @@ MIN_CHAMPION_MEMBERS = 4   # conferences smaller than this crown no champion
 BENCH_RANK = 12            # SOR benchmark: the 12th-best FBS rating
 SOR_SD = 15.0              # margin noise SD used for benchmark win probabilities
 RULES = ("sor", "losses")
+DEFAULT_RULE = "sor"       # chosen on 2024, reported on 2025: docs/cfp_validation.md
 
 FIRST_ROUND = [(5, 12), (6, 11), (7, 10), (8, 9)]  # seeds (home = better seed)
 QF_VS_FIRST_ROUND = [3, 2, 1, 0]   # seed 1 meets winner of 8v9 (game 3), ...
@@ -235,7 +236,7 @@ def title_games(league: League, standings: dict, draws: SeasonDraws, play: PlayF
 # ---------------------------------------------------------------- 5. committee ranking
 
 def committee_ranking(league: League, rec: Records, tg: TitleGames, tiebreak,
-                      rule: str = "sor") -> list[int]:
+                      rule: str = DEFAULT_RULE) -> list[int]:
     """All FBS team ids, best first (docs/season_rules.md section 4)."""
     if rule not in RULES:
         raise ValueError(f"rule must be one of {RULES}")
@@ -298,7 +299,7 @@ class SeasonOutcome:
     champion: int
 
 
-def simulate_season(league: League, draws: SeasonDraws, rule: str = "sor",
+def simulate_season(league: League, draws: SeasonDraws, rule: str = DEFAULT_RULE,
                     play: PlayFn | None = None) -> SeasonOutcome:
     play = play or game_player(league)
     home_pts, away_pts = regular_season(league, draws, play)
@@ -342,7 +343,7 @@ class Counts:
         self.title[o.champion] += 1
 
 
-def run_reference(league: League, n_sims: int, seed: int, rule: str = "sor") -> Counts:
+def run_reference(league: League, n_sims: int, seed: int, rule: str = DEFAULT_RULE) -> Counts:
     rng = np.random.default_rng(seed)
     counts = Counts.zeros(league.n_teams)
     play = game_player(league)
