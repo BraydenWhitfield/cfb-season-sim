@@ -18,8 +18,12 @@ python -m venv .venv
 pip install -e ".[dev]"
 copy .env.example .env   # then add your CFBD API key
 pytest
-python -m cfbsim.data.fetch --year 2025   # ~7 API calls first time, 0 after (cached)
+python -m cfbsim.data.fetch --year 2024 --year 2025   # API calls only the first time (cached)
+python -m cfbsim.data.snapshot --year 2025 --ratings A # season files -> data/snapshots/
 ```
+
+Snapshot file format: [docs/snapshot_format.md](docs/snapshot_format.md).
+Ratings and hindsight-leakage notes: [docs/ratings.md](docs/ratings.md).
 
 ## Layout
 

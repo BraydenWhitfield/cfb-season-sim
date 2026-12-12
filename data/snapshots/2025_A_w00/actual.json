@@ -1,0 +1,130 @@
+{
+  "note": "Real outcomes for validation only. Simulators must not read this file.",
+  "conference_champions": {
+    "ACC": "Duke",
+    "American Athletic": "Tulane",
+    "Big 12": "Texas Tech",
+    "Big Ten": "Indiana",
+    "Conference USA": "Kennesaw State",
+    "Mid-American": "Western Michigan",
+    "Mountain West": "Boise State",
+    "SEC": "Georgia",
+    "Sun Belt": "James Madison"
+  },
+  "cfp_field": [
+    "Alabama",
+    "Georgia",
+    "Indiana",
+    "James Madison",
+    "Miami",
+    "Ohio State",
+    "Oklahoma",
+    "Ole Miss",
+    "Oregon",
+    "Texas A&M",
+    "Texas Tech",
+    "Tulane"
+  ],
+  "final_committee_ranking": [
+    {
+      "rank": 1,
+      "team": "Indiana"
+    },
+    {
+      "rank": 2,
+      "team": "Ohio State"
+    },
+    {
+      "rank": 3,
+      "team": "Georgia"
+    },
+    {
+      "rank": 4,
+      "team": "Texas Tech"
+    },
+    {
+      "rank": 5,
+      "team": "Oregon"
+    },
+    {
+      "rank": 6,
+      "team": "Ole Miss"
+    },
+    {
+      "rank": 7,
+      "team": "Texas A&M"
+    },
+    {
+      "rank": 8,
+      "team": "Oklahoma"
+    },
+    {
+      "rank": 9,
+      "team": "Alabama"
+    },
+    {
+      "rank": 10,
+      "team": "Miami"
+    },
+    {
+      "rank": 11,
+      "team": "Notre Dame"
+    },
+    {
+      "rank": 12,
+      "team": "BYU"
+    },
+    {
+      "rank": 13,
+      "team": "Texas"
+    },
+    {
+      "rank": 14,
+      "team": "Vanderbilt"
+    },
+    {
+      "rank": 15,
+      "team": "Utah"
+    },
+    {
+      "rank": 16,
+      "team": "USC"
+    },
+    {
+      "rank": 17,
+      "team": "Arizona"
+    },
+    {
+      "rank": 18,
+      "team": "Michigan"
+    },
+    {
+      "rank": 19,
+      "team": "Virginia"
+    },
+    {
+      "rank": 20,
+      "team": "Tulane"
+    },
+    {
+      "rank": 21,
+      "team": "Houston"
+    },
+    {
+      "rank": 22,
+      "team": "Georgia Tech"
+    },
+    {
+      "rank": 23,
+      "team": "Iowa"
+    },
+    {
+      "rank": 24,
+      "team": "James Madison"
+    },
+    {
+      "rank": 25,
+      "team": "North Texas"
+    }
+  ]
+}
