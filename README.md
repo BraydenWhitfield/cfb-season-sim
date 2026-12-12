@@ -24,6 +24,7 @@ python -m cfbsim.data.snapshot --year 2025 --ratings A # season files -> data/sn
 
 Snapshot file format: [docs/snapshot_format.md](docs/snapshot_format.md).
 Ratings and hindsight-leakage notes: [docs/ratings.md](docs/ratings.md).
+Game model: [docs/game_model.md](docs/game_model.md). Season rules (tiebreakers, CFP): [docs/season_rules.md](docs/season_rules.md).
 
 ## Layout
 

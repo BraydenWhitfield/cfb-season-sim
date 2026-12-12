@@ -52,6 +52,7 @@ excluded.** Sorted by week, then CFBD id.
 | is_conference | 0/1 | 0 for "FBS Independents" (no standings, no champion) |
 | has_ccg | 0/1 | holds a conference title game (2025: 9 of 10 conferences; the Pac-12 has 2 teams and no title game) |
 | ccg_week | int | week of the title game, -1 if none |
+| ccg_neutral | int | 1 = title game at a neutral site, 0 = higher seed hosts, -1 = no title game |
 | n_teams | int | FBS members |
 
 ## meta.json

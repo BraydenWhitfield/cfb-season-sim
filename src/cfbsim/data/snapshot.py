@@ -227,6 +227,7 @@ def build(client, year, ratings="A", as_of_week=0):
         conferences.append({
             "conf_id": conf_id[c], "name": c, "is_conference": int(c != INDEPENDENTS),
             "has_ccg": int(ccg is not None), "ccg_week": ccg["week"] if ccg else -1,
+            "ccg_neutral": int(bool(ccg["neutralSite"])) if ccg else -1,
             "n_teams": sum(1 for t in fbs_conf.values() if t == c),
         })
 
