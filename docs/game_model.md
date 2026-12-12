@@ -16,6 +16,11 @@ Code: `src/cfbsim/game.py`. Tests: `tests/test_game.py`. Calibration report:
    - Possessions per team: N, uniform on 11..15, the same N for both teams.
    - Each possession draws one uniform number u: TD if u < P(TD), FG if
      u < P(TD) + P(FG), otherwise no score.
+   - **End of game:** a coin flip decides which team has the final
+     possession. If that team trails by exactly 3, it plays for the tying
+     field goal: on that possession P(FG) rises to `late_fg_prob` (0.60),
+     capped at 1 - P(TD). P(TD) is unchanged, so its chance of winning outright
+     is unchanged; the extra field goals become ties and go to overtime.
 4. **Overtime** (if tied).
    - Rounds 1-2: one possession each. TD (7) / FG (3) odds scale with matchup
      strength `E / avg_off`.
@@ -24,7 +29,7 @@ Code: `src/cfbsim/game.py`. Tests: `tests/test_game.py`. Calibration report:
      GPU version and is reached with probability below 1e-5.
 
 Random draws happen in a fixed order (N, home possessions, away possessions,
-overtime), so a seed fully determines a game.
+who has the last possession, overtime), so a seed fully determines a game.
 
 ## Parameters and why
 
@@ -35,6 +40,7 @@ overtime), so a seed fully determines a game.
 | possessions | 11-15 (mean 13) | About the FBS average number of drives per team. The range sets game-to-game noise and was chosen from a sweep (below) to match the betting-market margin noise |
 | fg_per_td | 0.37 | Rough national average (about 1.3 FG and 3.5 TD per team per game). **Not fitted**: per-team scoring-play counts would need more API calls. The calibration targets are not sensitive to it (sweep) |
 | min_expected | 3 pts | Guard rail. Active for 0.2% of team-games with option A ratings and 2.1% with option E, almost all FCS offenses against elite defenses |
+| late_fg_prob | 0.60 | Chance of getting the tying field goal when playing for it on the final possession (reaching range and making the kick). Chosen from a sweep (below) to bring the overtime rate into the real range; plausible but **not measured directly** |
 | max_score_prob | 0.90 | Guard rail; never reached in 2025 (max expected points seen 59, cap 69) |
 | ot_td_avg / ot_fg_share | 0.45 / 0.60 | **Assumed** average OT possession: 45% TD, 33% FG, 22% nothing. Not fitted |
 | two_pt_avg | 0.45 | **Assumed**, near typical two-point success rates. Not fitted |
@@ -48,13 +54,25 @@ closing spread / over-under from CFBD's betting lines.
 
 | Measure | Model | 2025 actual | Verdict |
 |---|---|---|---|
-| Points per team | 27.47 | 26.29 | OK. The model follows the SP+ scale; margins are unaffected |
-| Margin noise SD | **15.05** | **15.08** | Matches (this is what decides winners) |
-| Total-points noise SD | 16.27 | 15.34 | Slightly high: the shared possession count adds correlation between the two teams' scores (0.08). Doesn't affect who wins |
-| Overtime rate | 3.28% | 5.44% | **Low.** The actual rate's 95% interval is about 3.8-7.1% (41/753). See limitations |
-| Slope of margin on expected margin | 0.995 | n/a | Margins track the rating gap |
+| Points per team | 27.50 | 26.29 | OK. The model follows the SP+ scale; margins are unaffected |
+| Margin noise SD | **15.01** | **15.08** | Matches (this is what decides winners) |
+| Total-points noise SD | 16.16 | 15.34 | Slightly high: the shared possession count adds correlation between the two teams' scores (0.08). Doesn't affect who wins |
+| Overtime rate | 4.95% | 5.44% | OK, inside the actual rate's 95% interval of about 3.8-7.1% (41/753). Was 3.3% before the end-of-game rule |
+| Slope of margin on expected margin | 0.992 | n/a | Margins track the rating gap |
 
-Sweep used to choose the possession range and FG ratio (30 sims/game):
+Sweep for `late_fg_prob` (30 sims/game, seed 1; at 0.0 the rule is off).
+At 0.6, a larger run (113k games) gives 4.75% +/- 0.12%:
+
+| late_fg_prob | OT rate | margin noise SD |
+|---|---|---|
+| 0.0 | 3.57% | 14.93 |
+| 0.3 | 4.08% | 14.99 |
+| 0.5 | 4.48% | 15.00 |
+| **0.6** | **4.95%** | **15.01** |
+| 0.7 | 5.21% | 15.06 |
+
+Earlier sweep, before the end-of-game rule, used to choose the possession range
+and FG ratio (30 sims/game):
 
 | possessions | fg_per_td | margin noise SD | OT rate |
 |---|---|---|---|
@@ -66,12 +84,11 @@ Sweep used to choose the possession range and FG ratio (30 sims/game):
 
 ## Known limitations
 
-- **No end-of-game strategy.** Real teams trailing by 3 play for a tying field
-  goal, which is why real games tie (and go to overtime) more often than
-  independent possessions predict. Effect on season odds is small: it changes
-  how often games reach overtime, not the expected margin. A possible later
-  refinement: alternate possessions and let the last possession depend on the
-  score.
+- **End-of-game strategy is only the "trailing by 3" case.** Real teams that
+  are tied with the last possession also play for a winning field goal (which
+  would end some games before overtime), and teams trailing by 4-8 need a
+  touchdown (no change in the model). Only the final possession is
+  score-aware; real end-game strategy starts earlier.
 - Every TD is worth 7: no missed extra points, two-point tries in regulation,
   safeties or defensive scores.
 - The FG/TD ratio is the same for every offense; really, weak offenses kick
