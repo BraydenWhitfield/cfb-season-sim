@@ -18,6 +18,7 @@ python -m venv .venv
 pip install -e ".[dev]"
 copy .env.example .env   # then add your CFBD API key
 pytest
+python -m cfbsim.data.fetch --year 2025   # ~7 API calls first time, 0 after (cached)
 ```
 
 ## Layout
