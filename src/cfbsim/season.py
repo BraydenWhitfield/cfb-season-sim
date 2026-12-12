@@ -102,11 +102,12 @@ class _Source:
         """Simulate a (B, k) block of games; home/away/neutral broadcast to
         (B, k). kind/slots locate the draws in verification mode."""
         shape = (b, len(slots))
-        home, away, neutral = (np.broadcast_to(x, shape) for x in (home, away, neutral))
         if self.draws is None:
-            return simulate_games(home, away, neutral, self.vl.teams, self.vl.lg.params, rng=self.rng)
+            return simulate_games(home, away, neutral, self.vl.teams, self.vl.lg.params,
+                                  rng=self.rng, shape=shape)
         d = getattr(self.draws, kind)[:, slots]
-        return simulate_games(home, away, neutral, self.vl.teams, self.vl.lg.params, draws=d)
+        return simulate_games(home, away, neutral, self.vl.teams, self.vl.lg.params,
+                              draws=d, shape=shape)
 
     def tiebreak(self, b):
         if self.draws is None:
@@ -125,10 +126,31 @@ class BatchOutcome:
     champion: np.ndarray     # (B,)
 
 
+class _StageTimer:
+    """Adds elapsed seconds per stage into a dict (no-op when stages is None)."""
+
+    def __init__(self, stages: dict | None):
+        self.stages = stages
+        self.t = time.perf_counter() if stages is not None else 0.0
+
+    def lap(self, name: str) -> None:
+        if self.stages is not None:
+            now = time.perf_counter()
+            self.stages[name] = self.stages.get(name, 0.0) + now - self.t
+            self.t = now
+
+
+STAGES = ("regular season", "records", "standings", "title games", "committee ranking",
+          "cfp field", "playoff")
+
+
 def simulate_batch(vl: VecLeague, b: int, rule: str = DEFAULT_RULE, rng=None,
-                   draws: BatchDraws | None = None) -> BatchOutcome:
+                   draws: BatchDraws | None = None, stages: dict | None = None) -> BatchOutcome:
+    """Simulate b seasons. If `stages` is a dict, time spent per stage (seconds)
+    is added into it."""
     if rule not in RULES:
         raise ValueError(f"rule must be one of {RULES}")
+    timer = _StageTimer(stages)
     lg = vl.lg
     T, n_fbs = lg.n_teams, lg.n_fbs
     src = _Source(vl, rng, draws)
@@ -143,6 +165,7 @@ def simulate_batch(vl: VecLeague, b: int, rule: str = DEFAULT_RULE, rng=None,
         home_pts[:, u] = r.home_pts
         away_pts[:, u] = r.away_pts
     home_won = home_pts > away_pts
+    timer.lap("regular season")
 
     # 2. Records via bincount over flattened (season, team) ids.
     winner = np.where(home_won, lg.game_home, lg.game_away)
@@ -152,6 +175,7 @@ def simulate_batch(vl: VecLeague, b: int, rule: str = DEFAULT_RULE, rng=None,
     conf_wins = np.bincount((conf_w + offs).ravel(), minlength=b * T).reshape(b, T)
     losses = vl.games_per_team - wins
     tiebreak = src.tiebreak(b)
+    timer.lap("records")
 
     # 3-4. Standings and title games.
     finalists = np.full((b, lg.n_conf, 2), -1)
@@ -162,6 +186,7 @@ def simulate_batch(vl: VecLeague, b: int, rule: str = DEFAULT_RULE, rng=None,
             finalists[:, c.conf] = order[:, :2]
         else:
             champions[:, c.conf] = order[:, 0]
+    timer.lap("standings")
     ccg_w = np.zeros((b, T), dtype=np.int64)
     ccg_l = np.zeros((b, T), dtype=np.int64)
     ccg_p = np.zeros((b, T))
@@ -180,6 +205,7 @@ def simulate_batch(vl: VecLeague, b: int, rule: str = DEFAULT_RULE, rng=None,
         site2 = np.where(neutral, 1, 0)
         ccg_p[rr, s1] = lg.bench_p[s2, site1]
         ccg_p[rr, s2] = lg.bench_p[s1, site2]
+    timer.lap("title games")
 
     # 5. Committee ranking over FBS teams (np.lexsort: last key is primary).
     tb = tiebreak[:, :n_fbs]
@@ -189,6 +215,7 @@ def simulate_batch(vl: VecLeague, b: int, rule: str = DEFAULT_RULE, rng=None,
         ranking = np.lexsort((tb, neg_rating, -sor), axis=-1)
     else:
         ranking = np.lexsort((tb, neg_rating, (losses + ccg_l)[:, :n_fbs]), axis=-1)
+    timer.lap("committee ranking")
 
     # 6. Field: 5 best-ranked champions, then the best others, seeded by rank.
     is_champ = np.zeros((b, T), dtype=bool)
@@ -200,6 +227,7 @@ def simulate_batch(vl: VecLeague, b: int, rule: str = DEFAULT_RULE, rng=None,
     others = ~auto
     at_large = others & (np.cumsum(others, axis=1) <= n_at_large)
     seeds = ranking[auto | at_large].reshape(b, FIELD_SIZE)
+    timer.lap("cfp field")
 
     # 7. Playoff, round by round. Seed numbers are 1-based; better seed is "home".
     def play(slots, seed_a, seed_b, neutral):
@@ -218,6 +246,7 @@ def simulate_batch(vl: VecLeague, b: int, rule: str = DEFAULT_RULE, rng=None,
               qf[:, [y for _, y in SEMIFINALS]], True)
     final = play(np.arange(10, 11), sf[:, :1], sf[:, 1:], True)
     champion = seeds[rows, final[:, 0] - 1]
+    timer.lap("playoff")
 
     return BatchOutcome(wins, finalists, champions, seeds, champion)
 
@@ -259,7 +288,8 @@ def add_batch(counts: Counts, o: BatchOutcome) -> None:
     counts.title += bc(o.champion)
 
 
-def run(league: League, n_sims: int, seed: int, rule: str = DEFAULT_RULE, batch: int = 1000) -> Counts:
+def run(league: League, n_sims: int, seed: int, rule: str = DEFAULT_RULE, batch: int = 1000,
+        stages: dict | None = None) -> Counts:
     """Simulate n_sims seasons in batches (fast mode)."""
     vl = VecLeague(league)
     rng = np.random.default_rng(seed)
@@ -267,7 +297,7 @@ def run(league: League, n_sims: int, seed: int, rule: str = DEFAULT_RULE, batch:
     done = 0
     while done < n_sims:
         b = min(batch, n_sims - done)
-        add_batch(counts, simulate_batch(vl, b, rule, rng=rng))
+        add_batch(counts, simulate_batch(vl, b, rule, rng=rng, stages=stages))
         done += b
     return counts
 

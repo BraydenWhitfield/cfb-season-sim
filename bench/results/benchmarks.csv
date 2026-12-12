@@ -1,0 +1,12 @@
+timestamp,implementation,suite,snapshot,rule,sims,batch,repeats,median_s,min_s,max_s,seasons_per_s,peak_mem_mib,pinned_cpu,plugged_in,power_plan,cpu,commit,dirty,python,numpy
+20261212-163608,numpy,batch-sweep,2025_A_w00,sor,50000,250,3,24.7433,24.4128,24.9459,2020.8,94.0,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5
+20261212-163608,numpy,batch-sweep,2025_A_w00,sor,50000,500,3,24.3107,24.2708,25.2026,2056.7,148.0,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5
+20261212-163608,numpy,batch-sweep,2025_A_w00,sor,50000,1000,3,24.359,24.2704,24.4219,2052.6,250.4,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5
+20261212-163608,numpy,batch-sweep,2025_A_w00,sor,50000,2000,3,24.6284,24.4908,24.6407,2030.2,458.3,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5
+20261212-163608,numpy,batch-sweep,2025_A_w00,sor,50000,4000,3,25.1766,25.0299,25.4753,1986.0,872.3,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5
+20261212-163608,numpy,single,2025_A_w00,sor,1000000,500,1,493.9283,493.9283,493.9283,2024.6,149.6,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5
+20261212-163608,numpy,size-sweep,2025_A_w00,sor,1000,500,5,0.4909,0.4889,0.4927,2037.0,142.9,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5
+20261212-163608,numpy,size-sweep,2025_A_w00,sor,10000,500,5,4.9397,4.8751,4.9472,2024.4,147.3,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5
+20261212-163608,numpy,size-sweep,2025_A_w00,sor,100000,500,3,48.5381,48.0737,48.582,2060.2,148.8,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5
+20261212-163608,numpy,stages,2025_A_w00,sor,50000,500,1,24.4703,24.4703,24.4703,2043.3,148.4,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5
+20261212-174907,numpy,repeats,2025_A_w00,sor,200000,500,5,96.8019,95.9815,97.0924,2066.1,149.0,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,b6c02d7,False,3.13.15,2.5.5

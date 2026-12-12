@@ -44,35 +44,43 @@ class GameResults:
 
 def simulate_games(home, away, neutral, teams: TeamArrays, params: GameParams,
                    rng: np.random.Generator | None = None,
-                   draws: np.ndarray | None = None) -> GameResults:
-    """Simulate games given arrays of home ids, away ids and neutral flags
-    (broadcast together to any shape, e.g. (n_sims, n_games))."""
-    home, away, neutral = np.broadcast_arrays(np.asarray(home), np.asarray(away),
-                                              np.asarray(neutral, dtype=bool))
-    shape = home.shape
-    h, a, neu = home.ravel(), away.ravel(), neutral.ravel()
-    m = h.size
+                   draws: np.ndarray | None = None, shape: tuple | None = None) -> GameResults:
+    """Simulate games given arrays of home ids, away ids and neutral flags,
+    broadcast together (and to `shape`, if given), e.g. (n_sims, n_games).
+
+    Pass un-broadcast inputs with `shape` when the same matchups repeat across
+    seasons: expected points and probabilities are then computed once per
+    distinct matchup instead of once per game per season."""
+    home, away = np.asarray(home), np.asarray(away)
+    neutral = np.asarray(neutral, dtype=bool)
+    shape = np.broadcast_shapes(home.shape, away.shape, neutral.shape, *([shape] if shape else []))
+    m = int(np.prod(shape))
     L = DrawLayout.of(params)
     P = params.poss_max
     if draws is not None:
         draws = np.asarray(draws, dtype=np.float64).reshape(m, L.size)
         reg = draws[:, : L.ot]
+        dt = np.float64            # verification mode: exact, same floats as game.py
     else:
-        reg = rng.random((m, L.ot))  # possession count, possessions, who is last
+        dt = np.float32            # fast mode: 32-bit draws and thresholds
+        reg = rng.random((m, L.ot), dtype=dt)  # possession count, possessions, who is last
+
+    def full(x):                   # broadcast a per-matchup array to one value per game
+        return np.broadcast_to(x, shape).ravel()
 
     # Step 1: expected points (same operation order as game.py, so floats match).
-    hf = np.where(neu, 0.0, params.home_field / 2)
-    exp_h = teams.off[h] + (teams.defense[a] - params.avg_def) + teams.st[h] + hf
-    exp_a = teams.off[a] + (teams.defense[h] - params.avg_def) + teams.st[a] - hf
+    hf = np.where(neutral, 0.0, params.home_field / 2)
+    exp_h = teams.off[home] + (teams.defense[away] - params.avg_def) + teams.st[home] + hf
+    exp_a = teams.off[away] + (teams.defense[home] - params.avg_def) + teams.st[away] - hf
 
-    # Step 2: per-possession probabilities.
+    # Step 2: per-possession probabilities, and the thresholds draws are compared with.
     td_h, fg_h = _possession_probs(exp_h, params)
     td_a, fg_a = _possession_probs(exp_a, params)
+    thr_td_h, thr_sc_h = full(td_h.astype(dt)), full((td_h + fg_h).astype(dt))
+    thr_td_a, thr_sc_a = full(td_a.astype(dt)), full((td_a + fg_a).astype(dt))
 
     # Step 3: regulation.
     n = params.poss_min + (reg[:, L.n] * (params.poss_max - params.poss_min + 1)).astype(np.int64)
-    u_home = reg[:, L.home:L.home + P]
-    u_away = reg[:, L.away:L.away + P]
     home_last = reg[:, L.last] < 0.5
 
     # Possessions before the final one: index < n, minus the last one for
@@ -80,15 +88,13 @@ def simulate_games(home, away, neutral, teams: TeamArrays, params: GameParams,
     k = np.arange(P)
     valid_h = k < (n - home_last)[:, None]
     valid_a = k < (n - ~home_last)[:, None]
-    home_pts = _score(u_home, td_h, fg_h, valid_h)
-    away_pts = _score(u_away, td_a, fg_a, valid_a)
+    home_pts = _score(reg[:, L.home:L.home + P], thr_td_h, thr_sc_h, valid_h)
+    away_pts = _score(reg[:, L.away:L.away + P], thr_td_a, thr_sc_a, valid_a)
 
     # Final possession (index n-1 of whoever has the ball last).
-    u_last = np.where(home_last,
-                      np.take_along_axis(u_home, (n - 1)[:, None], axis=1)[:, 0],
-                      np.take_along_axis(u_away, (n - 1)[:, None], axis=1)[:, 0])
-    p_td = np.where(home_last, td_h, td_a)
-    p_fg = np.where(home_last, fg_h, fg_a)
+    u_last = reg[np.arange(m), np.where(home_last, L.home, L.away) + n - 1]
+    p_td = np.where(home_last, full(td_h), full(td_a))
+    p_fg = np.where(home_last, full(fg_h), full(fg_a))
     deficit = np.where(home_last, away_pts - home_pts, home_pts - away_pts)
     p_fg = np.where(deficit == 3, np.maximum(p_fg, np.minimum(params.late_fg_prob, 1.0 - p_td)), p_fg)
     last_pts = np.where(u_last < p_td, 7, np.where(u_last < p_td + p_fg, 3, 0)).astype(np.int32)
@@ -98,8 +104,8 @@ def simulate_games(home, away, neutral, teams: TeamArrays, params: GameParams,
     # Step 4: overtime, only for tied games; the active set shrinks each round.
     ot_rounds = np.zeros(m, dtype=np.int32)
     active = np.flatnonzero(home_pts == away_pts)
-    s_h = np.maximum(exp_h, params.min_expected) / params.avg_off
-    s_a = np.maximum(exp_a, params.min_expected) / params.avg_off
+    s_h = full(np.maximum(exp_h, params.min_expected) / params.avg_off)
+    s_a = full(np.maximum(exp_a, params.min_expected) / params.avg_off)
     r = 0
     while active.size and r < params.max_ot_rounds:
         if draws is not None:
@@ -131,11 +137,12 @@ def _possession_probs(exp_pts, params):
     return p_td, r * p_td
 
 
-def _score(u, p_td, p_fg, valid):
-    """Points from possessions where `valid` is True (one row per game)."""
-    tds = np.count_nonzero((u < p_td[:, None]) & valid, axis=1)
-    scores = np.count_nonzero((u < (p_td + p_fg)[:, None]) & valid, axis=1)
-    return (7 * tds + 3 * (scores - tds)).astype(np.int32)
+def _score(u, thr_td, thr_score, valid):
+    """Points from possessions where `valid` is True (one row per game).
+    thr_td = P(TD); thr_score = P(TD) + P(FG)."""
+    tds = ((u < thr_td[:, None]) & valid).sum(axis=1, dtype=np.int16)
+    scores = ((u < thr_score[:, None]) & valid).sum(axis=1, dtype=np.int16)
+    return (7 * tds.astype(np.int32) + 3 * (scores - tds))
 
 
 def _ot_possession(u, strength, params):

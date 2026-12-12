@@ -1,0 +1,2 @@
+timestamp,implementation,suite,snapshot,rule,sims,batch,repeats,median_s,min_s,max_s,seasons_per_s,peak_mem_mib,pinned_cpu,plugged_in,power_plan,cpu,commit,dirty,python,numpy,reason
+20261212-163608,numpy,repeats,2025_A_w00,sor,200000,500,5,99.2521,96.8617,2826.8083,2015.1,149.4,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5,machine entered Windows Modern Standby 16:42:53-17:30:06 during repeats 1-2 (run 2 took 2826.8 s); remeasured in run 20261212-174907 with keep-awake

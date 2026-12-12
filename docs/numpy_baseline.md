@@ -41,13 +41,39 @@ Exactness notes:
 | Invariants (fast mode, 3000 seasons) | champions only in conferences that crown one; 12 distinct FBS teams; >= 5 champions in the field; champion in the field |
 | Mutation tests (head-to-head removed; 4 auto bids instead of 5) | caught by the exact-match tests |
 
-## First timings (rough; the recorded benchmark comes in PR 5)
+## Baseline optimizations (applied before recording benchmarks)
 
-| | |
-|---|---|
-| Reference (plain Python) | about 71 seasons/s |
-| NumPy, batch 1000 | about 1,490 seasons/s (100,000 seasons in 67 s) |
-| Peak NumPy memory per batch | 92 MiB (B=250), 365 MiB (B=1000), 1.46 GiB (B=4000) |
+The baseline should be a reasonable NumPy implementation, not a strawman.
+Profiling one 1,000-season batch showed 85% of the time in `simulate_games`.
+Four standard optimizations were applied, all keeping the same algorithm
+(explicit per-possession draws):
 
-Memory depends on the batch size, not on the total number of seasons, so 1M
-seasons runs in the same memory as 1,000.
+1. **Per-matchup work done once.** Expected points and scoring probabilities
+   for a regular-season game are the same in every simulated season, so they
+   are computed for 878 matchups and broadcast, not for 878,000 games
+   (`simulate_games(..., shape=)`). Same arithmetic, identical results.
+2. **32-bit draws in fast mode.** Random numbers and the thresholds they are
+   compared with are float32. Probabilities shift by at most about 6e-8.
+   Verification mode stays float64, so the exact-match tests still hold.
+3. **Counting with small integers.** Possession outcomes are summed as int16
+   instead of `count_nonzero`.
+4. **One gather for the final possession** instead of two `take_along_axis`
+   calls and a select.
+
+Effect, measured back to back (median of 7 batches of 1,000 seasons):
+
+| | ms per 1,000 seasons | seasons/s |
+|---|---|---|
+| Before (PR 3 code) | 875 | 1,142 |
+| After | 622 | 1,607 |
+
+That is about 1.4x faster. All exact-match tests (verification mode) and
+statistical tests (fast mode) pass after the change.
+
+**Not applied:** drawing touchdown/field-goal counts directly
+(`rng.multinomial`) would be much faster, but it changes the algorithm. If it
+is ever used, it goes into every implementation as its own benchmark entry.
+
+## Benchmarks
+
+Recorded numbers: [benchmarks.md](benchmarks.md).
