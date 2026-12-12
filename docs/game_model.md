@@ -28,8 +28,40 @@ Code: `src/cfbsim/game.py`. Tests: `tests/test_game.py`. Calibration report:
    - After 20 rounds, a coin flip decides. This keeps the loop bounded for the
      GPU version and is reached with probability below 1e-5.
 
-Random draws happen in a fixed order (N, home possessions, away possessions,
-who has the last possession, overtime), so a seed fully determines a game.
+## Random numbers: the draw list
+
+Every game uses one fixed-length list of 73 uniform random numbers
+(`DrawLayout` in game.py):
+
+| Position | Use |
+|---|---|
+| 0 | possession count: `N = 11 + floor(u * 5)` |
+| 1-15 | home possessions (only the first N used) |
+| 16-30 | away possessions |
+| 31 | who has the final possession (u < 0.5: home) |
+| 32-71 | overtime: round r uses positions 32+2(r-1) (home) and 33+2(r-1) (away) |
+| 72 | coin flip if still tied after 20 rounds |
+
+A seed or a draw list fully determines a game. Because the layout is fixed,
+the same list can be fed to any implementation, and the results must be
+**bit-identical**. That is how the vectorized version is verified now, and how
+C++ and CUDA will be verified later.
+
+## Vectorized version (`src/cfbsim/vgame.py`)
+
+`simulate_games(home, away, neutral, teams, params, rng=... | draws=...)`
+simulates any array of games at once, e.g. (seasons x 879 games).
+
+- **Fast mode (`rng`):** draws positions 0-31 in one block and generates
+  overtime numbers only for tied games. This is statistically identical to the
+  reference, but not draw-for-draw.
+- **Verification mode (`draws`):** takes full 73-number lists and matches
+  `game.simulate_game` exactly (tested on 20,000 random matchups, 20,000
+  overtime-heavy games, a hand-built end-of-game case, and 5x the 2025
+  schedule).
+
+Rough speed (not the benchmark): about 0.6 us per game vectorized vs 12.5 us
+one at a time.
 
 ## Parameters and why
 
@@ -54,11 +86,11 @@ closing spread / over-under from CFBD's betting lines.
 
 | Measure | Model | 2025 actual | Verdict |
 |---|---|---|---|
-| Points per team | 27.50 | 26.29 | OK. The model follows the SP+ scale; margins are unaffected |
+| Points per team | 27.49 | 26.29 | OK. The model follows the SP+ scale; margins are unaffected |
 | Margin noise SD | **15.01** | **15.08** | Matches (this is what decides winners) |
-| Total-points noise SD | 16.16 | 15.34 | Slightly high: the shared possession count adds correlation between the two teams' scores (0.08). Doesn't affect who wins |
-| Overtime rate | 4.95% | 5.44% | OK, inside the actual rate's 95% interval of about 3.8-7.1% (41/753). Was 3.3% before the end-of-game rule |
-| Slope of margin on expected margin | 0.992 | n/a | Margins track the rating gap |
+| Total-points noise SD | 16.20 | 15.34 | Slightly high: the shared possession count adds correlation between the two teams' scores (0.08). Doesn't affect who wins |
+| Overtime rate | 5.02% | 5.44% | OK, inside the actual rate's 95% interval of about 3.8-7.1% (41/753). Was 3.3% before the end-of-game rule |
+| Slope of margin on expected margin | 0.982 | n/a | Margins track the rating gap |
 
 Sweep for `late_fg_prob` (30 sims/game, seed 1; at 0.0 the rule is off).
 At 0.6, a larger run (113k games) gives 4.75% +/- 0.12%:
