@@ -36,6 +36,9 @@ class Snapshot:
     conf_name: list[str]
     conf_is_conference: np.ndarray  # bool (False for FBS Independents)
     conf_has_ccg: np.ndarray        # bool
+    conf_ccg_neutral: np.ndarray    # bool (False: higher seed hosts; False if no title game)
+    conf_ccg_week: np.ndarray       # int32, -1 if no title game
+    conf_n_teams: np.ndarray        # int32, FBS members
     # games
     game_week: np.ndarray       # int32
     game_home: np.ndarray       # int32 team ids
@@ -96,7 +99,8 @@ def load_snapshot(path: str | Path) -> Snapshot:
         team_off=_f(t["off"]), team_def=_f(t["def"]), team_st=_f(t["st"]),
         team_rating=_f(t["rating"]),
         conf_name=c["name"], conf_is_conference=_b(c["is_conference"]),
-        conf_has_ccg=_b(c["has_ccg"]),
+        conf_has_ccg=_b(c["has_ccg"]), conf_ccg_neutral=_b(c["ccg_neutral"]),
+        conf_ccg_week=_i(c["ccg_week"]), conf_n_teams=_i(c["n_teams"]),
         game_week=_i(g["week"]), game_home=_i(g["home_id"]), game_away=_i(g["away_id"]),
         game_neutral=_b(g["neutral"]), game_conf=_b(g["conf_game"]),
         game_played=_b(g["played"]), game_home_pts=_i(g["home_pts"]),

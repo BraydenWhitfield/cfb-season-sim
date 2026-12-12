@@ -161,8 +161,8 @@ def test_games_exclude_title_game_and_cancellations(cache):
 
 def test_conferences(cache):
     confs = {c["name"]: c for c in S.build(offline(cache), 2024, "A")["conferences"]}
-    assert (confs["Alpha"]["has_ccg"], confs["Alpha"]["ccg_week"]) == (1, 4)
-    assert confs["Beta"]["has_ccg"] == 0
+    assert (confs["Alpha"]["has_ccg"], confs["Alpha"]["ccg_week"], confs["Alpha"]["ccg_neutral"]) == (1, 4, 1)
+    assert (confs["Beta"]["has_ccg"], confs["Beta"]["ccg_neutral"]) == (0, -1)
     assert confs["FBS Independents"]["is_conference"] == 0
     assert confs["Beta"]["n_teams"] == 3
 
@@ -197,6 +197,8 @@ def test_write_then_load_round_trip(cache, tmp_path):
     assert s.game_played.tolist() == [True, True, True, True, False]
     assert s.game_home_pts[-1] == -1
     assert s.game_home.dtype == np.int32 and s.team_off.dtype == np.float64
+    assert s.conf_has_ccg.tolist() == [True, False, False]
+    assert s.conf_ccg_neutral.tolist() == [True, False, False]
 
 
 # ------------------------------------------------- committed real snapshots
