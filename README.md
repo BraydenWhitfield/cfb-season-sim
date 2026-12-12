@@ -20,11 +20,13 @@ copy .env.example .env   # then add your CFBD API key
 pytest
 python -m cfbsim.data.fetch --year 2024 --year 2025   # API calls only the first time (cached)
 python -m cfbsim.data.snapshot --year 2025 --ratings A # season files -> data/snapshots/
+python -m cfbsim.season --snapshot data/snapshots/2025_A_w00 --sims 100000  # odds table
 ```
 
 Snapshot file format: [docs/snapshot_format.md](docs/snapshot_format.md).
 Ratings and hindsight-leakage notes: [docs/ratings.md](docs/ratings.md).
 Game model: [docs/game_model.md](docs/game_model.md). Season rules (tiebreakers, CFP): [docs/season_rules.md](docs/season_rules.md).
+NumPy baseline design and verification: [docs/numpy_baseline.md](docs/numpy_baseline.md).
 
 ## Layout
 
