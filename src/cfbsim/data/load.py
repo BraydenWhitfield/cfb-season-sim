@@ -1,0 +1,104 @@
+"""Load a season snapshot into NumPy arrays (struct-of-arrays layout).
+
+Example:
+    from cfbsim.data.load import load_snapshot
+    snap = load_snapshot("data/snapshots/2025_A_w00")
+    snap.game_home[0], snap.team_off[snap.game_home[0]]
+
+Team ids index the team_* arrays; FBS teams are ids 0..n_fbs-1.
+Conference ids index the conf_* arrays; non-FBS teams have team_conf == -1.
+Unplayed games have played == False and scores of -1.
+actual.json is deliberately NOT loaded here (validation data only).
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    meta: dict
+    # teams
+    team_name: list[str]
+    team_conf: np.ndarray       # int32, -1 for non-FBS
+    team_is_fbs: np.ndarray     # bool
+    team_off: np.ndarray        # float64, ~points scored per game
+    team_def: np.ndarray        # float64, ~points allowed per game (lower is better)
+    team_st: np.ndarray         # float64, special teams points
+    team_rating: np.ndarray     # float64, off - def + st
+    # conferences
+    conf_name: list[str]
+    conf_is_conference: np.ndarray  # bool (False for FBS Independents)
+    conf_has_ccg: np.ndarray        # bool
+    # games
+    game_week: np.ndarray       # int32
+    game_home: np.ndarray       # int32 team ids
+    game_away: np.ndarray       # int32 team ids
+    game_neutral: np.ndarray    # bool
+    game_conf: np.ndarray       # bool, counts in conference standings
+    game_played: np.ndarray     # bool, result fixed to real outcome
+    game_home_pts: np.ndarray   # int32, -1 if unplayed
+    game_away_pts: np.ndarray   # int32, -1 if unplayed
+
+    @property
+    def n_teams(self) -> int:
+        return len(self.team_name)
+
+    @property
+    def n_fbs(self) -> int:
+        return int(self.team_is_fbs.sum())
+
+    @property
+    def n_games(self) -> int:
+        return len(self.game_home)
+
+    @property
+    def n_conf(self) -> int:
+        return len(self.conf_name)
+
+
+def _read(path: Path) -> dict[str, list[str]]:
+    with open(path, newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    return {k: [r[k] for r in rows] for k in rows[0]}
+
+
+def _i(col):
+    return np.array(col, dtype=np.int32)
+
+
+def _f(col):
+    return np.array(col, dtype=np.float64)
+
+
+def _b(col):
+    return np.array([c == "1" for c in col], dtype=bool)
+
+
+def load_snapshot(path: str | Path) -> Snapshot:
+    path = Path(path)
+    t = _read(path / "teams.csv")
+    c = _read(path / "conferences.csv")
+    g = _read(path / "games.csv")
+    if _i(t["team_id"]).tolist() != list(range(len(t["team_id"]))):
+        raise ValueError("teams.csv team_id must be 0..n-1 in order")
+    if _i(c["conf_id"]).tolist() != list(range(len(c["conf_id"]))):
+        raise ValueError("conferences.csv conf_id must be 0..n-1 in order")
+    return Snapshot(
+        meta=json.loads((path / "meta.json").read_text(encoding="utf-8")),
+        team_name=t["name"], team_conf=_i(t["conf_id"]), team_is_fbs=_b(t["is_fbs"]),
+        team_off=_f(t["off"]), team_def=_f(t["def"]), team_st=_f(t["st"]),
+        team_rating=_f(t["rating"]),
+        conf_name=c["name"], conf_is_conference=_b(c["is_conference"]),
+        conf_has_ccg=_b(c["has_ccg"]),
+        game_week=_i(g["week"]), game_home=_i(g["home_id"]), game_away=_i(g["away_id"]),
+        game_neutral=_b(g["neutral"]), game_conf=_b(g["conf_game"]),
+        game_played=_b(g["played"]), game_home_pts=_i(g["home_pts"]),
+        game_away_pts=_i(g["away_pts"]),
+    )

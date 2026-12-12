@@ -36,6 +36,12 @@ Label: **"Preseason backtest: prior-year final SP+, regressed toward the mean"**
 - The shrinkage factor is tuned on the previous season pair (2023 SP+ -> 2024
   results) and then applied to 2024 SP+ -> 2025. The 2025 season is never used
   to tune anything.
+- Tuning fits `margin = k * (R_home - R_away) + hfa` by least squares on
+  completed FBS-vs-FBS regular-season games, excluding title games. Every
+  component (off, def, st) is then pulled toward the national average:
+  `x' = avg + k * (x - avg)`.
+- Result for the 2025 snapshot: **k = 0.597**, home field **4.02 pts**, RMSE
+  18.1 pts on 732 games (Kennesaw State, with no 2023 SP+, is left out). Both values are saved in each snapshot's `meta.json`.
 
 **Known limitations (option A):**
 
@@ -44,9 +50,14 @@ Label: **"Preseason backtest: prior-year final SP+, regressed toward the mean"**
 - **Coaching changes:** a new staff (scheme, development, or a turnaround or
   collapse) is not reflected.
 - **New FBS teams:** teams that were FCS in Y-1 have no prior SP+. For 2025
-  these are **Delaware** and **Missouri State**. They get a fixed default rating
-  (a low-FBS percentile, to be documented with the snapshot builder).
-- **FCS opponents:** one shared low rating, not individual ratings.
+  these are **Delaware** and **Missouri State**. They get the overall rating at
+  the 10th percentile of the (shrunk) FBS ratings, split evenly between offense
+  and defense around the national average. For 2025 that is 9.9 points below
+  average.
+- **FCS opponents:** one shared rating, not individual ratings. It is fit on
+  the tuning season's FBS-vs-FCS games (2025 snapshot: 28.1 points below
+  average, from 2024 games). Strong FCS programs are underrated and weak ones
+  overrated.
 - **Static within the season:** ratings don't update as results come in. Phase
   1.5 (fitted model through week N) addresses this.
 
