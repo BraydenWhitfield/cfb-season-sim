@@ -1,0 +1,47 @@
+{
+  "timestamp": "20261212-174907",
+  "implementation": "numpy",
+  "machine": {
+    "cpu": "13th Gen Intel(R) Core(TM) i7-13800H",
+    "cores_physical": 14,
+    "cores_logical": 20,
+    "cpu_max_mhz": 2900,
+    "ram_gib": 31.8,
+    "gpu": "NVIDIA GeForce RTX 4050 Laptop GPU, 591.55",
+    "os": "Windows-11-10.0.26300-SP0",
+    "python": "3.13.15",
+    "numpy": "2.5.5",
+    "blas": "scipy-openblas 0.3.34.237.2",
+    "plugged_in": true,
+    "power_plan": "Balanced",
+    "commit": "b6c02d7",
+    "dirty": false
+  },
+  "snapshot": "2025_A_w00",
+  "rule": "sor",
+  "seed": 1,
+  "pinned_cpu": 0,
+  "measurements": [
+    {
+      "suite": "repeats",
+      "sims": 200000,
+      "batch": 500,
+      "times_s": [
+        97.09237220000068,
+        96.88458479999827,
+        95.98150789999636,
+        96.80192630000238,
+        96.46566950000124
+      ],
+      "median_s": 96.80192630000238,
+      "min_s": 95.98150789999636,
+      "max_s": 97.09237220000068,
+      "repeats": 5,
+      "seasons_per_s": 2066.0745880218615,
+      "peak_mem_mib": 149.01953125,
+      "load_seconds": 0.008374600001843646,
+      "stages": null
+    }
+  ],
+  "batch": 500
+}

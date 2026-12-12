@@ -1,0 +1,236 @@
+{
+  "timestamp": "20261212-163608",
+  "implementation": "numpy",
+  "machine": {
+    "cpu": "13th Gen Intel(R) Core(TM) i7-13800H",
+    "cores_physical": 14,
+    "cores_logical": 20,
+    "cpu_max_mhz": 2900,
+    "ram_gib": 31.8,
+    "gpu": "NVIDIA GeForce RTX 4050 Laptop GPU, 591.55",
+    "os": "Windows-11-10.0.26300-SP0",
+    "python": "3.13.15",
+    "numpy": "2.5.5",
+    "blas": "scipy-openblas 0.3.34.237.2",
+    "plugged_in": true,
+    "power_plan": "Balanced",
+    "commit": "7acc151",
+    "dirty": false
+  },
+  "snapshot": "2025_A_w00",
+  "rule": "sor",
+  "seed": 1,
+  "pinned_cpu": 0,
+  "measurements": [
+    {
+      "suite": "batch-sweep",
+      "sims": 50000,
+      "batch": 250,
+      "times_s": [
+        24.74327710000216,
+        24.945921099999396,
+        24.412762500003737
+      ],
+      "median_s": 24.74327710000216,
+      "min_s": 24.412762500003737,
+      "max_s": 24.945921099999396,
+      "repeats": 3,
+      "seasons_per_s": 2020.7509214693164,
+      "peak_mem_mib": 93.96484375,
+      "load_seconds": 0.008006000003661029,
+      "stages": null
+    },
+    {
+      "suite": "batch-sweep",
+      "sims": 50000,
+      "batch": 500,
+      "times_s": [
+        25.202614800000447,
+        24.310716799998772,
+        24.270825399995374
+      ],
+      "median_s": 24.310716799998772,
+      "min_s": 24.270825399995374,
+      "max_s": 25.202614800000447,
+      "repeats": 3,
+      "seasons_per_s": 2056.7061190068457,
+      "peak_mem_mib": 147.953125,
+      "load_seconds": 0.007842400002118666,
+      "stages": null
+    },
+    {
+      "suite": "batch-sweep",
+      "sims": 50000,
+      "batch": 1000,
+      "times_s": [
+        24.270447999995667,
+        24.421915699997044,
+        24.359027600003174
+      ],
+      "median_s": 24.359027600003174,
+      "min_s": 24.270447999995667,
+      "max_s": 24.421915699997044,
+      "repeats": 3,
+      "seasons_per_s": 2052.6270925524746,
+      "peak_mem_mib": 250.4453125,
+      "load_seconds": 0.00650830000085989,
+      "stages": null
+    },
+    {
+      "suite": "batch-sweep",
+      "sims": 50000,
+      "batch": 2000,
+      "times_s": [
+        24.628386299998965,
+        24.49080469999899,
+        24.640656700001273
+      ],
+      "median_s": 24.628386299998965,
+      "min_s": 24.49080469999899,
+      "max_s": 24.640656700001273,
+      "repeats": 3,
+      "seasons_per_s": 2030.1776734759962,
+      "peak_mem_mib": 458.31640625,
+      "load_seconds": 0.005325000005541369,
+      "stages": null
+    },
+    {
+      "suite": "batch-sweep",
+      "sims": 50000,
+      "batch": 4000,
+      "times_s": [
+        25.176616400000057,
+        25.029913999998826,
+        25.475294500000018
+      ],
+      "median_s": 25.176616400000057,
+      "min_s": 25.029913999998826,
+      "max_s": 25.475294500000018,
+      "repeats": 3,
+      "seasons_per_s": 1985.9698064907518,
+      "peak_mem_mib": 872.27734375,
+      "load_seconds": 0.007951400002639275,
+      "stages": null
+    },
+    {
+      "suite": "repeats",
+      "sims": 200000,
+      "batch": 500,
+      "times_s": [
+        103.41890609999973,
+        2826.8082698,
+        96.8617075000002,
+        97.62670259999868,
+        99.2521446000028
+      ],
+      "median_s": 99.2521446000028,
+      "min_s": 96.8617075000002,
+      "max_s": 2826.8082698,
+      "repeats": 5,
+      "seasons_per_s": 2015.0698083756506,
+      "peak_mem_mib": 149.421875,
+      "load_seconds": 0.007284799998160452,
+      "stages": null,
+      "invalid": "machine entered Windows Modern Standby 16:42:53-17:30:06 during repeats 1-2 (run 2 took 2826.8 s); remeasured in run 20261212-174907 with keep-awake"
+    },
+    {
+      "suite": "single",
+      "sims": 1000000,
+      "batch": 500,
+      "times_s": [
+        493.9282638999939
+      ],
+      "median_s": 493.9282638999939,
+      "min_s": 493.9282638999939,
+      "max_s": 493.9282638999939,
+      "repeats": 1,
+      "seasons_per_s": 2024.5854977079646,
+      "peak_mem_mib": 149.58203125,
+      "load_seconds": 0.007344300000113435,
+      "stages": null
+    },
+    {
+      "suite": "size-sweep",
+      "sims": 1000,
+      "batch": 500,
+      "times_s": [
+        0.48956980000366457,
+        0.49269090000598226,
+        0.49269409999396885,
+        0.4909254000012879,
+        0.48887980000290554
+      ],
+      "median_s": 0.4909254000012879,
+      "min_s": 0.48887980000290554,
+      "max_s": 0.49269409999396885,
+      "repeats": 5,
+      "seasons_per_s": 2036.9693643828095,
+      "peak_mem_mib": 142.875,
+      "load_seconds": 0.007651400002941955,
+      "stages": null
+    },
+    {
+      "suite": "size-sweep",
+      "sims": 10000,
+      "batch": 500,
+      "times_s": [
+        4.939715599997726,
+        4.947184599994216,
+        4.875140400006785,
+        4.9352771999983815,
+        4.94211930000165
+      ],
+      "median_s": 4.939715599997726,
+      "min_s": 4.875140400006785,
+      "max_s": 4.947184599994216,
+      "repeats": 5,
+      "seasons_per_s": 2024.4080448689401,
+      "peak_mem_mib": 147.27734375,
+      "load_seconds": 0.007957000001624692,
+      "stages": null
+    },
+    {
+      "suite": "size-sweep",
+      "sims": 100000,
+      "batch": 500,
+      "times_s": [
+        48.07374759999948,
+        48.53807180000149,
+        48.582042800000636
+      ],
+      "median_s": 48.53807180000149,
+      "min_s": 48.07374759999948,
+      "max_s": 48.582042800000636,
+      "repeats": 3,
+      "seasons_per_s": 2060.2384126844718,
+      "peak_mem_mib": 148.84765625,
+      "load_seconds": 0.007906599996204022,
+      "stages": null
+    },
+    {
+      "suite": "stages",
+      "sims": 50000,
+      "batch": 500,
+      "times_s": [
+        24.47032760000002
+      ],
+      "median_s": 24.47032760000002,
+      "min_s": 24.47032760000002,
+      "max_s": 24.47032760000002,
+      "repeats": 1,
+      "seasons_per_s": 2043.290993783016,
+      "peak_mem_mib": 148.4140625,
+      "load_seconds": 0.008537000001524575,
+      "stages": {
+        "regular season": 20.53083899993362,
+        "records": 0.6502235000371002,
+        "standings": 1.5666349000021,
+        "title games": 0.3499828999993042,
+        "committee ranking": 0.7513743999879807,
+        "cfp field": 0.08085550003306707,
+        "playoff": 0.3743893999926513
+      }
+    }
+  ],
+  "chosen_batch": 500
+}
