@@ -11,6 +11,80 @@
     "SEC": "Georgia",
     "Sun Belt": "James Madison"
   },
+  "conference_title_games": [
+    {
+      "conference": "ACC",
+      "home": "Virginia",
+      "away": "Duke",
+      "home_pts": 20,
+      "away_pts": 27,
+      "neutral": true
+    },
+    {
+      "conference": "American Athletic",
+      "home": "Tulane",
+      "away": "North Texas",
+      "home_pts": 34,
+      "away_pts": 21,
+      "neutral": false
+    },
+    {
+      "conference": "Big 12",
+      "home": "Texas Tech",
+      "away": "BYU",
+      "home_pts": 34,
+      "away_pts": 7,
+      "neutral": true
+    },
+    {
+      "conference": "Big Ten",
+      "home": "Ohio State",
+      "away": "Indiana",
+      "home_pts": 10,
+      "away_pts": 13,
+      "neutral": true
+    },
+    {
+      "conference": "Conference USA",
+      "home": "Jacksonville State",
+      "away": "Kennesaw State",
+      "home_pts": 15,
+      "away_pts": 19,
+      "neutral": false
+    },
+    {
+      "conference": "Mid-American",
+      "home": "Western Michigan",
+      "away": "Miami (OH)",
+      "home_pts": 23,
+      "away_pts": 13,
+      "neutral": true
+    },
+    {
+      "conference": "Mountain West",
+      "home": "Boise State",
+      "away": "UNLV",
+      "home_pts": 38,
+      "away_pts": 21,
+      "neutral": false
+    },
+    {
+      "conference": "SEC",
+      "home": "Alabama",
+      "away": "Georgia",
+      "home_pts": 7,
+      "away_pts": 28,
+      "neutral": true
+    },
+    {
+      "conference": "Sun Belt",
+      "home": "James Madison",
+      "away": "Troy",
+      "home_pts": 31,
+      "away_pts": 14,
+      "neutral": false
+    }
+  ],
   "cfp_field": [
     "Alabama",
     "Georgia",

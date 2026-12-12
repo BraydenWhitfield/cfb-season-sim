@@ -183,6 +183,9 @@ def test_as_of_week_fixes_only_earlier_games(cache):
 def test_actual_outcomes(cache):
     actual = S.build(offline(cache), 2024, "A")["actual"]
     assert actual["conference_champions"] == {"Alpha": "B"}
+    assert actual["conference_title_games"] == [
+        {"conference": "Alpha", "home": "A", "away": "B", "home_pts": 24, "away_pts": 31,
+         "neutral": True}]
     assert actual["cfp_field"] == ["B", "E"]
     assert actual["final_committee_ranking"][0] == {"rank": 1, "team": "B"}
 

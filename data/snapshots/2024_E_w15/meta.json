@@ -1,0 +1,38 @@
+{
+  "year": 2024,
+  "ratings": "E",
+  "label": "HINDSIGHT RATINGS: benchmarking only, not a forecast",
+  "as_of_week": 15,
+  "rating_scale": "SP+ points: rating = off - def + st; off ~ points scored, def ~ points allowed",
+  "national_average": {
+    "off": 27.144029850746268,
+    "def": 26.60970149253731,
+    "st": 0.020895522388059702
+  },
+  "tuning": {
+    "seasons": "2022 SP+ -> 2023 results",
+    "shrinkage_k": 0.6830179951590354,
+    "home_field_pts": 2.837375224341882,
+    "n_games": 719,
+    "rmse": 17.03310712199403,
+    "applied_shrinkage": 1.0
+  },
+  "fcs_shared": {
+    "relative_to_average": -27.746935397860067,
+    "n_games_fit": 118
+  },
+  "new_fbs_default": {
+    "percentile": 10,
+    "relative_to_average": -16.605223880597016,
+    "teams": []
+  },
+  "counts": {
+    "teams": 230,
+    "fbs_teams": 134,
+    "games": 864,
+    "played_games": 863,
+    "conference_title_games_excluded": 9,
+    "cancelled_games_dropped": 1
+  },
+  "last_regular_week": 16
+}

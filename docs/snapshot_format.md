@@ -68,8 +68,8 @@ Contains:
 
 ## actual.json: validation only
 
-Real conference champions, the 12-team CFP field, and the final committee
-ranking. **Simulators must never read this file**; `load_snapshot` does not
+Real conference champions, the real title games (teams, scores, site), the
+12-team CFP field, and the final committee ranking. **Simulators must never read this file**; `load_snapshot` does not
 load it.
 
 ## Data quirks found in CFBD (2024-2025)

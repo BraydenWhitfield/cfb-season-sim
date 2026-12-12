@@ -1,0 +1,41 @@
+{
+  "year": 2025,
+  "ratings": "A",
+  "label": "Preseason backtest: prior-year final SP+, regressed toward the mean",
+  "as_of_week": 15,
+  "rating_scale": "SP+ points: rating = off - def + st; off ~ points scored, def ~ points allowed",
+  "national_average": {
+    "off": 27.144029850746268,
+    "def": 26.60970149253731,
+    "st": 0.020895522388059702
+  },
+  "tuning": {
+    "seasons": "2023 SP+ -> 2024 results",
+    "shrinkage_k": 0.5968947229144722,
+    "home_field_pts": 4.023790987690431,
+    "n_games": 732,
+    "rmse": 18.107134353772608,
+    "applied_shrinkage": 0.5968947229144722
+  },
+  "fcs_shared": {
+    "relative_to_average": -28.149940211929593,
+    "n_games_fit": 120
+  },
+  "new_fbs_default": {
+    "percentile": 10,
+    "relative_to_average": -9.911570507141732,
+    "teams": [
+      "Delaware",
+      "Missouri State"
+    ]
+  },
+  "counts": {
+    "teams": 230,
+    "fbs_teams": 136,
+    "games": 879,
+    "played_games": 878,
+    "conference_title_games_excluded": 9,
+    "cancelled_games_dropped": 0
+  },
+  "last_regular_week": 16
+}

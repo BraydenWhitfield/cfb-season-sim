@@ -1,0 +1,12 @@
+conf_id,name,is_conference,has_ccg,ccg_week,ccg_neutral,n_teams
+0,ACC,1,1,15,1,17
+1,American Athletic,1,1,15,0,14
+2,Big 12,1,1,15,1,16
+3,Big Ten,1,1,15,1,18
+4,Conference USA,1,1,15,0,12
+5,FBS Independents,0,0,-1,-1,2
+6,Mid-American,1,1,15,1,13
+7,Mountain West,1,1,15,0,12
+8,Pac-12,1,0,-1,-1,2
+9,SEC,1,1,15,1,16
+10,Sun Belt,1,1,15,0,14

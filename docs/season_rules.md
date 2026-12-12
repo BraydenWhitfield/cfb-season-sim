@@ -30,7 +30,10 @@ are ordered by these keys, in order:
    Missouri State share the new-FBS default).
 
 **Simplifications:** no records against common opponents, no shared-opponent
-rankings, no division structure.
+rankings, no division structure. The Sun Belt still uses divisions, so its
+real title game is East winner vs West winner; our rule takes the top two
+overall. Validation reproduces 9/9 real title-game matchups in 2024 and 5/9 in
+2025 ([cfp_validation.md](cfp_validation.md)).
 
 ## 3. Conference champions
 
@@ -45,8 +48,8 @@ rankings, no division structure.
 ## 4. CFP selection (12-team format, 2025 version)
 
 **Committee ranking (stand-in).** All FBS teams are ranked. Two rules are
-implemented; the default is chosen by validating on 2024 (see
-`docs/cfp_validation.md`, PR 4):
+implemented. **The default is `sor`**, chosen on 2024 and reported on 2025 in
+[cfp_validation.md](cfp_validation.md):
 
 - **`sor` (strength of record)**:
   `SOR = wins - expected wins of a benchmark team against the same schedule`.

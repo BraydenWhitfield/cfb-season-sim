@@ -31,7 +31,8 @@ import numpy as np
 from cfbsim.data.load import load_snapshot
 from cfbsim.game import DrawLayout
 from cfbsim.season_ref import (AUTO_BIDS, BYES, FIELD_SIZE, FIRST_ROUND, N_PLAYOFF_GAMES,
-                               QF_VS_FIRST_ROUND, RULES, SEMIFINALS, Counts, League)
+                               QF_VS_FIRST_ROUND, RULES, DEFAULT_RULE, SEMIFINALS, Counts,
+                               League)
 from cfbsim.vgame import TeamArrays, simulate_games
 
 
@@ -124,7 +125,7 @@ class BatchOutcome:
     champion: np.ndarray     # (B,)
 
 
-def simulate_batch(vl: VecLeague, b: int, rule: str = "sor", rng=None,
+def simulate_batch(vl: VecLeague, b: int, rule: str = DEFAULT_RULE, rng=None,
                    draws: BatchDraws | None = None) -> BatchOutcome:
     if rule not in RULES:
         raise ValueError(f"rule must be one of {RULES}")
@@ -258,7 +259,7 @@ def add_batch(counts: Counts, o: BatchOutcome) -> None:
     counts.title += bc(o.champion)
 
 
-def run(league: League, n_sims: int, seed: int, rule: str = "sor", batch: int = 1000) -> Counts:
+def run(league: League, n_sims: int, seed: int, rule: str = DEFAULT_RULE, batch: int = 1000) -> Counts:
     """Simulate n_sims seasons in batches (fast mode)."""
     vl = VecLeague(league)
     rng = np.random.default_rng(seed)
@@ -310,7 +311,7 @@ def main() -> None:
     ap.add_argument("--sims", type=int, default=100_000)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--batch", type=int, default=1000, help="seasons per NumPy batch")
-    ap.add_argument("--rule", choices=RULES, default="sor", help="committee ranking stand-in")
+    ap.add_argument("--rule", choices=RULES, default=DEFAULT_RULE, help="committee ranking stand-in")
     ap.add_argument("--top", type=int, default=25, help="rows to print")
     ap.add_argument("--out", help="write all FBS teams to this CSV")
     args = ap.parse_args()
