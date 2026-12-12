@@ -299,7 +299,7 @@ def write(snap, out_dir):
     _write_csv(out_dir / "conferences.csv", snap["conferences"])
     for name in ("meta", "actual"):
         (out_dir / f"{name}.json").write_text(
-            json.dumps(snap[name], indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            json.dumps(snap[name], indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     return out_dir
 
 
