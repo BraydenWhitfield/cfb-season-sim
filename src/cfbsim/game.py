@@ -14,7 +14,10 @@ How a game is simulated (details and calibration: docs/game_model.md):
 4. Overtime (if tied). College rules, simplified: rounds 1-2 each team gets one
    possession (TD = 7, FG = 3); from round 3, each team gets one two-point try.
 
-The random generator is passed in, so the same seed always gives the same game.
+Randomness: every game uses a fixed-length list of uniform random numbers
+("draws"; layout in `DrawLayout`). By default they come from the generator
+passed in, but they can also be supplied directly, which lets other versions
+(vectorized NumPy, C++, CUDA) be checked for bit-identical results.
 This module simulates ONE game at a time on purpose: it is the clear reference
 version that faster (vectorized, C++, CUDA) versions are checked against.
 """
@@ -67,6 +70,45 @@ class GameParams:
                   "home_field": meta["tuning"]["home_field_pts"]}
         values.update(overrides)
         return cls(**values)
+
+
+@dataclass(frozen=True)
+class DrawLayout:
+    """Positions of each random number in a game's draw list.
+
+        [0]                         possession count
+        [1 .. P]                    home possessions (only the first N used)
+        [1+P .. 2P]                 away possessions
+        [1+2P]                      who has the final possession (< 0.5: home)
+        [2+2P .. 2+2P+2R-1]         overtime: round r uses home, away pairs
+        [2+2P+2R]                   coin flip if still tied after R rounds
+    with P = poss_max and R = max_ot_rounds."""
+    poss_max: int
+    max_ot_rounds: int
+
+    @classmethod
+    def of(cls, params: "GameParams") -> "DrawLayout":
+        return cls(params.poss_max, params.max_ot_rounds)
+
+    @property
+    def n(self) -> int: return 0
+    @property
+    def home(self) -> int: return 1
+    @property
+    def away(self) -> int: return 1 + self.poss_max
+    @property
+    def last(self) -> int: return 1 + 2 * self.poss_max
+    @property
+    def ot(self) -> int: return 2 + 2 * self.poss_max
+    @property
+    def coin(self) -> int: return self.ot + 2 * self.max_ot_rounds
+    @property
+    def size(self) -> int: return self.coin + 1
+
+
+def possession_count(u: float, params: "GameParams") -> int:
+    """Uniform integer on poss_min..poss_max from one uniform draw."""
+    return params.poss_min + int(u * (params.poss_max - params.poss_min + 1))
 
 
 @dataclass(frozen=True)
@@ -138,33 +180,39 @@ def _ot_strength(exp_pts: float, params: GameParams) -> float:
     return max(exp_pts, params.min_expected) / params.avg_off
 
 
-def _ot_possession(rng: np.random.Generator, strength: float, params: GameParams) -> int:
-    p_td = float(np.clip(params.ot_td_avg * strength, 0.10, 0.85))
+def _ot_possession(u: float, strength: float, params: GameParams) -> int:
+    p_td = min(max(params.ot_td_avg * strength, 0.10), 0.85)
     p_fg = (1 - p_td) * params.ot_fg_share
-    u = rng.random()
     return 7 if u < p_td else (3 if u < p_td + p_fg else 0)
 
 
-def _two_point_try(rng: np.random.Generator, strength: float, params: GameParams) -> int:
-    p = float(np.clip(params.two_pt_avg * strength, 0.10, 0.85))
-    return 2 if rng.random() < p else 0
+def _two_point_try(u: float, strength: float, params: GameParams) -> int:
+    p = min(max(params.two_pt_avg * strength, 0.10), 0.85)
+    return 2 if u < p else 0
 
 
 # ---------------------------------------------------------------- game
 
-def simulate_game(home: Team, away: Team, rng: np.random.Generator,
-                  neutral: bool = False, params: GameParams = GameParams()) -> GameResult:
-    """Simulate one game. Random draws are taken in a fixed order (possession
-    count, home possessions, away possessions, who has the last possession,
-    then overtime), so a given seed always produces the same result."""
+def simulate_game(home: Team, away: Team, rng: np.random.Generator | None = None,
+                  neutral: bool = False, params: GameParams = GameParams(),
+                  draws: np.ndarray | None = None) -> GameResult:
+    """Simulate one game.
+
+    Uses one fixed-length list of uniform draws (see DrawLayout): taken from
+    `rng` if `draws` is not given. A given seed or draw list always produces
+    the same result."""
+    L = DrawLayout.of(params)
+    if draws is None:
+        draws = rng.random(L.size)
     exp_h, exp_a = matchup_expected_points(home, away, neutral, params)
     td_h, fg_h = possession_probs(exp_h, params)
     td_a, fg_a = possession_probs(exp_a, params)
 
     # Regulation: same number of possessions for both teams.
-    n = int(rng.integers(params.poss_min, params.poss_max + 1))
-    u_home, u_away = rng.random(n), rng.random(n)
-    home_last = rng.random() < 0.5  # who has the ball at the end of the game
+    n = possession_count(draws[L.n], params)
+    u_home = draws[L.home:L.home + n]
+    u_away = draws[L.away:L.away + n]
+    home_last = draws[L.last] < 0.5  # who has the ball at the end of the game
 
     # All possessions except the final one, then the final one, which can
     # depend on the score.
@@ -181,15 +229,16 @@ def simulate_game(home: Team, away: Team, rng: np.random.Generator,
     s_h, s_a = _ot_strength(exp_h, params), _ot_strength(exp_a, params)
     rounds = 0
     while home_pts == away_pts and rounds < params.max_ot_rounds:
+        u_h, u_a = draws[L.ot + 2 * rounds], draws[L.ot + 2 * rounds + 1]
         rounds += 1
         if rounds <= 2:
-            home_pts += _ot_possession(rng, s_h, params)
-            away_pts += _ot_possession(rng, s_a, params)
+            home_pts += _ot_possession(u_h, s_h, params)
+            away_pts += _ot_possession(u_a, s_a, params)
         else:
-            home_pts += _two_point_try(rng, s_h, params)
-            away_pts += _two_point_try(rng, s_a, params)
+            home_pts += _two_point_try(u_h, s_h, params)
+            away_pts += _two_point_try(u_a, s_a, params)
     if home_pts == away_pts:  # still tied after max_ot_rounds: coin flip
-        if rng.random() < 0.5:
+        if draws[L.coin] < 0.5:
             home_pts += 2
         else:
             away_pts += 2
