@@ -29,9 +29,11 @@ instead of one random number and a compare.
 
 ## Ratings: SP+ offense/defense (v1), fitted model in Phase 1.5
 
-Hindsight leakage: CFBD's `/ratings/sp` takes only `year` and `team`, with no
-`week` parameter, and the docs don't say whether the values are preseason or
-final. Backtest labelling depends on resolving this (see "Open questions").
+CFBD's SP+ for a season is the end-of-season rating (verified; see
+[ratings.md](ratings.md)). So the 2025 backtest uses **option A**: 2024 final
+SP+, regressed toward the mean, with the shrinkage tuned on 2023->2024. Final
+2025 SP+ (**option E**) is allowed only for benchmark runs and is labelled as
+hindsight. Limitations are listed in ratings.md.
 
 ## Target: 2025 backtest
 
@@ -57,5 +59,4 @@ Snapshots are flat, struct-of-arrays files (team ids 0..N-1; game arrays
 
 ## Open questions
 
-- Which ratings feed the 2025 backtest without hindsight leakage (pending an
-  empirical check of `/ratings/sp`).
+- None currently.
