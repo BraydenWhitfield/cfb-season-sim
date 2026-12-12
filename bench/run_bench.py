@@ -144,6 +144,19 @@ def machine_info() -> dict:
     }
 
 
+# ---------------------------------------------------------------- keep awake
+
+def keep_awake(on: bool) -> None:
+    """Stop Windows from idling into sleep / Modern Standby during a run.
+    (A first run lost a measurement to Modern Standby; closing the lid still sleeps.)"""
+    if sys.platform != "win32":
+        return
+    import ctypes
+    ES_CONTINUOUS, ES_SYSTEM_REQUIRED, ES_DISPLAY_REQUIRED = 0x80000000, 0x1, 0x2
+    flags = ES_CONTINUOUS | (ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED if on else 0)
+    ctypes.windll.kernel32.SetThreadExecutionState(flags)
+
+
 # ---------------------------------------------------------------- driver
 
 def summarize(times) -> dict:
@@ -171,6 +184,9 @@ def main() -> None:
                     help="logical CPU to pin to (-1: no pinning). CPU 0 is a performance core "
                          "on Intel hybrid CPUs")
     ap.add_argument("--results", default=str(RESULTS))
+    ap.add_argument("--steps", default="1,2,3,4,5",
+                    help="full-suite steps to run, e.g. 2 (repeats only)")
+    ap.add_argument("--batch", type=int, help="batch size when step 1 is skipped")
     args = ap.parse_args()
     if args.cmd == "worker":
         return worker(args)
@@ -213,28 +229,37 @@ def main() -> None:
                      "python": info["python"], "numpy": info["numpy"]})
         return m
 
+    keep_awake(True)
     print(f"{info['cpu']} | plugged in: {info['plugged_in']} | power plan: {info['power_plan']} "
           f"| pinned CPU: {pin} | commit {info['commit']}{' (dirty)' if info['dirty'] else ''}")
     if args.suite == "quick":
         go("quick", 2000, 500, 2)
         go("stages", 2000, 500, 1, stages=True)
     else:
-        print("1. batch sweep")
-        best = min((go("batch-sweep", 50_000, b, 3) for b in (250, 500, 1000, 2000, 4000)),
-                   key=lambda m: m["median_s"])
-        batch = best["batch"]
-        record["chosen_batch"] = batch
-        print(f"   fastest batch: {batch}")
-        print("2. repeats")
-        go("repeats", 200_000, batch, 5)
-        print("3. single 1M (also the 1M size-sweep point)")
-        go("single", 1_000_000, batch, 1,
-           odds_out=results / f"odds_{IMPLEMENTATION}_{snap_name}_1M.csv")
-        print("4. size sweep")
-        for sims, reps in ((1_000, 5), (10_000, 5), (100_000, 3)):
-            go("size-sweep", sims, min(batch, sims), reps)
-        print("5. stages")
-        go("stages", 50_000, batch, 1, stages=True)
+        steps = {int(x) for x in args.steps.split(",")}
+        batch = args.batch or 1000
+        if 1 in steps:
+            print("1. batch sweep")
+            best = min((go("batch-sweep", 50_000, b, 3) for b in (250, 500, 1000, 2000, 4000)),
+                       key=lambda m: m["median_s"])
+            batch = best["batch"]
+            print(f"   fastest batch: {batch}")
+        record["batch"] = batch
+        if 2 in steps:
+            print("2. repeats")
+            go("repeats", 200_000, batch, 5)
+        if 3 in steps:
+            print("3. single 1M (also the 1M size-sweep point)")
+            go("single", 1_000_000, batch, 1,
+               odds_out=results / f"odds_{IMPLEMENTATION}_{snap_name}_1M.csv")
+        if 4 in steps:
+            print("4. size sweep")
+            for sims, reps in ((1_000, 5), (10_000, 5), (100_000, 3)):
+                go("size-sweep", sims, min(batch, sims), reps)
+        if 5 in steps:
+            print("5. stages")
+            go("stages", 50_000, batch, 1, stages=True)
+    keep_awake(False)
 
     (results / "runs").mkdir(parents=True, exist_ok=True)
     (results / "runs" / f"{stamp}_{IMPLEMENTATION}.json").write_text(
