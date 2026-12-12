@@ -8,7 +8,9 @@ How a game is simulated (details and calibration: docs/game_model.md):
 2. Per-possession odds. Expected points are converted into the probability
    that one possession ends in a touchdown (7 pts) or a field goal (3 pts).
 3. Regulation. Both teams get the same random number of possessions; each
-   possession is one random draw.
+   possession is one random draw. A coin flip decides who has the ball last;
+   if that team trails by exactly 3, it plays for the tying field goal
+   (higher field-goal chance on that one possession).
 4. Overtime (if tied). College rules, simplified: rounds 1-2 each team gets one
    possession (TD = 7, FG = 3); from round 3, each team gets one two-point try.
 
@@ -45,6 +47,7 @@ class GameParams:
     fg_per_td: float = 0.37         # field goals per touchdown
     min_expected: float = 3.0       # floor on expected points per team
     max_score_prob: float = 0.90    # cap on P(TD) + P(FG) per possession
+    late_fg_prob: float = 0.60      # P(FG) on the final possession when trailing by 3
 
     # --- overtime
     ot_td_avg: float = 0.45         # P(TD) on an OT possession, average matchup
@@ -117,6 +120,17 @@ def score_possessions(u: np.ndarray, p_td: float, p_fg: float) -> int:
     return 7 * tds + 3 * fgs
 
 
+def final_possession(u: float, p_td: float, p_fg: float, deficit: int,
+                     params: GameParams) -> int:
+    """Points from the last possession of regulation. `deficit` is how far
+    the team with the ball trails (negative if leading). Trailing by exactly 3,
+    the team plays for the tying field goal: P(FG) rises to late_fg_prob, and
+    P(TD) is unchanged, so its chance of winning outright stays the same."""
+    if deficit == 3:
+        p_fg = max(p_fg, min(params.late_fg_prob, 1.0 - p_td))
+    return 7 if u < p_td else (3 if u < p_td + p_fg else 0)
+
+
 # ---------------------------------------------------------------- step 4
 
 def _ot_strength(exp_pts: float, params: GameParams) -> float:
@@ -141,16 +155,27 @@ def _two_point_try(rng: np.random.Generator, strength: float, params: GameParams
 def simulate_game(home: Team, away: Team, rng: np.random.Generator,
                   neutral: bool = False, params: GameParams = GameParams()) -> GameResult:
     """Simulate one game. Random draws are taken in a fixed order (possession
-    count, home possessions, away possessions, then overtime), so a given
-    seed always produces the same result."""
+    count, home possessions, away possessions, who has the last possession,
+    then overtime), so a given seed always produces the same result."""
     exp_h, exp_a = matchup_expected_points(home, away, neutral, params)
     td_h, fg_h = possession_probs(exp_h, params)
     td_a, fg_a = possession_probs(exp_a, params)
 
     # Regulation: same number of possessions for both teams.
     n = int(rng.integers(params.poss_min, params.poss_max + 1))
-    home_pts = score_possessions(rng.random(n), td_h, fg_h)
-    away_pts = score_possessions(rng.random(n), td_a, fg_a)
+    u_home, u_away = rng.random(n), rng.random(n)
+    home_last = rng.random() < 0.5  # who has the ball at the end of the game
+
+    # All possessions except the final one, then the final one, which can
+    # depend on the score.
+    if home_last:
+        away_pts = score_possessions(u_away, td_a, fg_a)
+        home_pts = score_possessions(u_home[:-1], td_h, fg_h)
+        home_pts += final_possession(u_home[-1], td_h, fg_h, away_pts - home_pts, params)
+    else:
+        home_pts = score_possessions(u_home, td_h, fg_h)
+        away_pts = score_possessions(u_away[:-1], td_a, fg_a)
+        away_pts += final_possession(u_away[-1], td_a, fg_a, home_pts - away_pts, params)
 
     # Overtime.
     s_h, s_a = _ot_strength(exp_h, params), _ot_strength(exp_a, params)

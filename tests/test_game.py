@@ -13,8 +13,9 @@ import numpy as np
 import pytest
 
 from cfbsim.data.load import load_snapshot
-from cfbsim.game import (GameParams, Team, expected_points, matchup_expected_points,
-                         possession_probs, score_possessions, simulate_game)
+from cfbsim.game import (GameParams, Team, expected_points, final_possession,
+                         matchup_expected_points, possession_probs, score_possessions,
+                         simulate_game)
 
 P = GameParams()
 AVG = Team(P.avg_off, P.avg_def, 0.0)
@@ -67,6 +68,34 @@ def test_possession_probs_are_clipped():
 def test_score_possessions():
     u = np.array([0.05, 0.25, 0.31, 0.95, 0.10])  # TD, FG, no score, no score, TD
     assert score_possessions(u, p_td=0.2, p_fg=0.1) == 7 + 3 + 7
+
+
+def test_final_possession_trailing_by_3_plays_for_field_goal():
+    p_td, p_fg = 0.25, 0.10
+    # u between p_td + p_fg and p_td + late_fg_prob: a FG only when trailing by 3
+    u = 0.5
+    assert final_possession(u, p_td, p_fg, deficit=3, params=P) == 3
+    for deficit in (-7, -3, 0, 1, 2, 4, 7):
+        assert final_possession(u, p_td, p_fg, deficit, P) == 0
+    # TD chance unchanged
+    assert final_possession(0.2, p_td, p_fg, deficit=3, params=P) == 7
+    assert final_possession(0.26, p_td, p_fg, deficit=3, params=P) == 3
+
+
+def test_final_possession_fg_boost_is_capped_at_one_minus_td():
+    # late_fg_prob 0.9 with P(TD) 0.5: P(FG) is capped at 0.5, so TD 50% / FG 50%
+    params = GameParams(late_fg_prob=0.9)
+    assert final_possession(0.49, 0.5, 0.1, deficit=3, params=params) == 7  # TD odds unchanged
+    assert final_possession(0.999, 0.5, 0.1, deficit=3, params=params) == 3
+    # with the default 0.6 and P(TD) 0.25, a quarter of draws still score nothing
+    assert final_possession(0.86, 0.25, 0.1, deficit=3, params=P) == 0
+
+
+def test_endgame_logic_raises_overtime_rate():
+    no_endgame = GameParams(late_fg_prob=0.0)  # plain possession model
+    _, _, ot_plain = many(AVG, AVG, 30_000, seed=60, params=no_endgame)
+    _, _, ot_end = many(AVG, AVG, 30_000, seed=61)
+    assert (ot_end > 0).mean() > (ot_plain > 0).mean() + 0.01
 
 
 # ---------------------------------------------------------------- behaviour
@@ -164,4 +193,5 @@ def test_schedule_points_per_team(schedule_runs):
 
 def test_schedule_overtime_rate(schedule_runs):
     _, _, _, ot = schedule_runs
-    assert 0.02 <= ot.mean() <= 0.08  # real 2025: 5.4%; model runs about 3.3%
+    # real 2025: 5.4% (41/753), 95% interval about 3.8-7.1%; model about 4.8%
+    assert 0.038 <= ot.mean() <= 0.071
