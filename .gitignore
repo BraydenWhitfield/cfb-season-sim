@@ -1,0 +1,27 @@
+# Secrets
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Data: raw API responses are cached locally, never committed
+data/raw/
+
+# Build outputs (C++ / CUDA phases)
+build/
+*.exe
+*.obj
+*.o
+*.pdb
+*.ilk
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
