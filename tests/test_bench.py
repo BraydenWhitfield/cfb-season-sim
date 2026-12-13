@@ -45,6 +45,25 @@ def test_quick_cpp_suite(tmp_path, cfbsim_exe):
     assert "openmp" in record["machine"]["cpp_build"]["cxx_flags"]
 
 
+def test_quick_cuda_suite(tmp_path, cfbsim_cuda_exe):
+    if not (ROOT / "data" / "snapshots" / "2025_A_w00").exists():
+        pytest.skip("snapshot not built")
+    subprocess.run([sys.executable, str(ROOT / "bench" / "run_bench.py"), "--suite", "quick", "--impl", "cuda",
+                    "--gpu-cooldown", "0", "--results", str(tmp_path)], check=True, capture_output=True, cwd=ROOT)
+    rows = list(csv.DictReader(open(tmp_path / "benchmarks.csv", encoding="utf-8")))
+    assert [r["suite"] for r in rows] == ["quick", "quick-cold"]
+    warm, cold = rows
+    assert warm["implementation"] == "cuda" and warm["pinned_cpu"] == "" and warm["threads"] == ""
+    assert warm["compiler"].startswith("nvcc") and warm["gpu"]
+    # end-to-end (median_s) includes the kernels; the whole process (wall_s) includes everything
+    assert 0 < float(warm["kernel_s"]) <= float(warm["median_s"]) < float(warm["wall_s"])
+    assert float(cold["kernel_s"]) <= float(cold["median_s"]) < float(cold["wall_s"])
+    record = json.loads(next((tmp_path / "runs").glob("*_cuda.json")).read_text(encoding="utf-8"))
+    m = record["measurements"][0]
+    assert m["block"] > 0 and m["launches"] == 1 and len(m["kernel_s"]) == 2
+    assert "--fmad=false" in record["machine"]["cuda"]["build"]["cuda_flags"]
+
+
 def test_old_results_file_is_migrated(tmp_path):
     """A benchmarks.csv with the original columns gains the new ones; NumPy rows get threads = 1."""
     sys.path.insert(0, str(ROOT / "bench"))

@@ -51,6 +51,7 @@
 #include "league.hpp"
 #include "output.hpp"
 #include "philox_gpu.cuh"
+#include "platform.hpp"
 #include "run_gpu.cuh"
 #include "snapshot.hpp"
 #include "verify_games_gpu.cuh"
@@ -215,6 +216,7 @@ int run_fast_mode(const FastArgs& a, int block, int device) {
         j.num("sim_seconds", r.sim_seconds).num("kernel_seconds", info.kernel_seconds);
         j.num("seasons_per_second", opt.n_sims / r.sim_seconds);
         j.num("kernel_seasons_per_second", opt.n_sims / info.kernel_seconds);
+        j.num("peak_mem_mib", cfb::peak_memory_mib());  // host process, like cfbsim
         j.num("registers_per_thread", info.registers_per_thread);
         j.num("local_bytes_per_thread", static_cast<double>(info.local_bytes_per_thread));
         j.num("shared_bytes_per_block", static_cast<double>(info.shared_bytes_per_block));
