@@ -22,12 +22,17 @@ python -m cfbsim.data.fetch --year 2024 --year 2025   # API calls only the first
 python -m cfbsim.data.snapshot --year 2025 --ratings A # season files -> data/snapshots/
 python -m cfbsim.season --snapshot data/snapshots/2025_A_w00 --sims 100000  # odds table
 python bench/run_bench.py                                                  # benchmarks (~30 min, plugged in)
+python -m cfbsim.cpp build                                                 # C++ version -> build/cpp/cfbsim.exe
 ```
+
+The C++ version needs Visual Studio 2022 Build Tools, CMake and Ninja; see
+[docs/cpp.md](docs/cpp.md).
 
 Snapshot file format: [docs/snapshot_format.md](docs/snapshot_format.md).
 Ratings and hindsight-leakage notes: [docs/ratings.md](docs/ratings.md).
 Game model: [docs/game_model.md](docs/game_model.md). Season rules (tiebreakers, CFP): [docs/season_rules.md](docs/season_rules.md).
 NumPy baseline design and verification: [docs/numpy_baseline.md](docs/numpy_baseline.md).
+C++ simulator (toolchain, build, loader): [docs/cpp.md](docs/cpp.md).
 Benchmark results: [docs/benchmarks.md](docs/benchmarks.md) (NumPy baseline: 2,066 seasons/s).
 
 ## Layout
@@ -35,6 +40,7 @@ Benchmark results: [docs/benchmarks.md](docs/benchmarks.md) (NumPy baseline: 2,0
 ```
 src/cfbsim/        simulator package
   data/            CFBD client (cached) and snapshot builder
+cpp/               C++ simulator (CMake project)
 tests/             pytest suite
 bench/             benchmark harness; results/ holds recorded numbers
 data/raw/          cached API responses (git-ignored)
