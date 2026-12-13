@@ -129,6 +129,70 @@ def build_info() -> dict:
     return json.loads(r.stdout)
 
 
+def game_params(snapshot: str | Path | None = None) -> dict:
+    """The C++ GameParams (defaults, or from a snapshot's meta) as a dict."""
+    args = ["--game-params"] + (["--snapshot", str(snapshot)] if snapshot else [])
+    return json.loads(run(args, check=True).stdout)
+
+
+# ---------------------------------------------------------------- verification files
+# Binary formats shared with cpp/src/verify.hpp (little-endian).
+
+GAME_CASES_MAGIC = b"CFBGAME1"
+GAME_RESULTS_MAGIC = b"CFBGRES1"
+_PARAM_INTS = ("poss_min", "poss_max", "max_ot_rounds")
+_PARAM_FLOATS = ("avg_off", "avg_def", "home_field", "fg_per_td", "min_expected",
+                 "max_score_prob", "late_fg_prob", "ot_td_avg", "ot_fg_share", "two_pt_avg")
+
+
+def write_game_cases(path: Path, params, home, away, neutral, draws) -> None:
+    """Write games for `cfbsim --verify-games`.
+
+    home, away: (n, 3) arrays of (off, def, st) ratings; neutral: (n,) bools;
+    draws: (n, DrawLayout.size) uniforms in [0, 1)."""
+    import struct
+
+    import numpy as np
+
+    home = np.asarray(home, dtype="<f8").reshape(-1, 3)
+    away = np.asarray(away, dtype="<f8").reshape(-1, 3)
+    n = len(home)
+    draws = np.asarray(draws, dtype="<f8").reshape(n, -1)
+    neutral = np.asarray(neutral, dtype=bool).reshape(n)
+    header = struct.pack("<8s4i10d", GAME_CASES_MAGIC, n,
+                         *(getattr(params, k) for k in _PARAM_INTS),
+                         *(getattr(params, k) for k in _PARAM_FLOATS))
+    with open(path, "wb") as f:
+        f.write(header)
+        for col in (home[:, 0], home[:, 1], home[:, 2], away[:, 0], away[:, 1], away[:, 2]):
+            f.write(np.ascontiguousarray(col).tobytes())
+        f.write(np.ascontiguousarray(draws).tobytes())
+        f.write(neutral.astype(np.uint8).tobytes())
+
+
+def read_game_results(path: Path):
+    """(n, 3) int array of (home_pts, away_pts, ot_rounds) from `cfbsim --verify-games`."""
+    import numpy as np
+
+    data = Path(path).read_bytes()
+    if data[:8] != GAME_RESULTS_MAGIC:
+        raise ValueError(f"{path}: not a game results file")
+    n = int(np.frombuffer(data, "<i4", 1, 8)[0])
+    cols = np.frombuffer(data, "<i4", 3 * n, 12).reshape(3, n)
+    return cols.T.astype(np.int64)
+
+
+def verify_games(params, home, away, neutral, draws, workdir: Path):
+    """Run the C++ game model on exact draw lists; returns (n, 3) results."""
+    workdir = Path(workdir)
+    cases, results = workdir / "game_cases.bin", workdir / "game_results.bin"
+    write_game_cases(cases, params, home, away, neutral, draws)
+    r = run(["--verify-games", str(cases), "--out", str(results)])
+    if r.returncode != 0:
+        raise RuntimeError(f"cfbsim --verify-games failed: {r.stderr.strip()}")
+    return read_game_results(results)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=["build", "info"])

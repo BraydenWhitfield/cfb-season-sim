@@ -4,9 +4,13 @@
 //   cfbsim --snapshot DIR                     load a snapshot and print a summary
 //   cfbsim --snapshot DIR --dump-snapshot F   also write every loaded array to F
 //                                             as JSON (tests compare it to Python)
+//   cfbsim --game-params [--snapshot DIR]     game model parameters as JSON
+//                                             (defaults, or from the snapshot's meta)
+//   cfbsim --verify-games IN --out OUT        verification mode: simulate games from
+//                                             draw lists exported by Python (verify.hpp)
 //
-// Simulation modes are added in later PRs. Exit code 0 on success, 1 on a bad
-// snapshot, 2 on bad arguments.
+// Season simulation is added in later PRs. Exit code 0 on success, 1 on bad
+// input files, 2 on bad arguments.
 #include <charconv>
 #include <cstdio>
 #include <cstring>
@@ -17,14 +21,18 @@
 #include <vector>
 
 #include "build_info.hpp"
+#include "game.hpp"
 #include "snapshot.hpp"
+#include "verify.hpp"
 
 namespace {
 
 void usage() {
     std::fprintf(stderr,
                  "usage: cfbsim --build-info\n"
-                 "       cfbsim --snapshot DIR [--dump-snapshot FILE]\n");
+                 "       cfbsim --snapshot DIR [--dump-snapshot FILE]\n"
+                 "       cfbsim --game-params [--snapshot DIR]\n"
+                 "       cfbsim --verify-games IN --out OUT\n");
 }
 
 // --- tiny JSON writer for --dump-snapshot and --build-info ---------------
@@ -144,6 +152,29 @@ std::string build_info_json() {
     return out;
 }
 
+std::string game_params_json(const cfb::GameParams& p) {
+    std::string out;
+    {
+        ObjectWriter w(out);
+        w.field("avg_off", p.avg_off);
+        w.field("avg_def", p.avg_def);
+        w.field("home_field", p.home_field);
+        w.field("poss_min", p.poss_min);
+        w.field("poss_max", p.poss_max);
+        w.field("fg_per_td", p.fg_per_td);
+        w.field("min_expected", p.min_expected);
+        w.field("max_score_prob", p.max_score_prob);
+        w.field("late_fg_prob", p.late_fg_prob);
+        w.field("ot_td_avg", p.ot_td_avg);
+        w.field("ot_fg_share", p.ot_fg_share);
+        w.field("two_pt_avg", p.two_pt_avg);
+        w.field("max_ot_rounds", p.max_ot_rounds);
+        w.field("draw_layout_size", cfb::DrawLayout(p).size());
+    }
+    out += '\n';
+    return out;
+}
+
 bool write_file(const std::string& path, const std::string& text) {
     std::ofstream f(path, std::ios::binary);
     f << text;
@@ -153,44 +184,56 @@ bool write_file(const std::string& path, const std::string& text) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    std::string snapshot_dir, dump_path;
-    bool build_info = false;
+    std::string snapshot_dir, dump_path, verify_in, out_path;
+    bool build_info = false, game_params = false;
     for (int i = 1; i < argc; ++i) {
         std::string_view a = argv[i];
-        auto next = [&]() -> const char* { return i + 1 < argc ? argv[++i] : nullptr; };
-        if (a == "--build-info") {
-            build_info = true;
-        } else if (a == "--snapshot" || a == "--dump-snapshot") {
-            const char* v = next();
-            if (!v) { usage(); return 2; }
-            (a == "--snapshot" ? snapshot_dir : dump_path) = v;
-        } else {
+        std::string* value = nullptr;
+        if (a == "--build-info") build_info = true;
+        else if (a == "--game-params") game_params = true;
+        else if (a == "--snapshot") value = &snapshot_dir;
+        else if (a == "--dump-snapshot") value = &dump_path;
+        else if (a == "--verify-games") value = &verify_in;
+        else if (a == "--out") value = &out_path;
+        else {
             std::fprintf(stderr, "unknown argument: %s\n", argv[i]);
             usage();
             return 2;
         }
+        if (value) {
+            if (i + 1 >= argc) { usage(); return 2; }
+            *value = argv[++i];
+        }
     }
 
-    if (build_info) {
-        std::fputs(build_info_json().c_str(), stdout);
-        return 0;
-    }
-    if (snapshot_dir.empty()) { usage(); return 2; }
-
-    cfb::Snapshot snap;
     try {
-        snap = cfb::load_snapshot(snapshot_dir);
+        if (build_info) {
+            std::fputs(build_info_json().c_str(), stdout);
+            return 0;
+        }
+        if (!verify_in.empty()) {
+            if (out_path.empty()) { usage(); return 2; }
+            cfb::verify_games(verify_in, out_path);
+            return 0;
+        }
+        if (game_params) {
+            cfb::GameParams p;
+            if (!snapshot_dir.empty()) p = cfb::GameParams::from_meta(cfb::load_snapshot(snapshot_dir).meta);
+            std::fputs(game_params_json(p).c_str(), stdout);
+            return 0;
+        }
+        if (snapshot_dir.empty()) { usage(); return 2; }
+
+        const cfb::Snapshot snap = cfb::load_snapshot(snapshot_dir);
+        std::printf("%s\n", snap.meta.label.c_str());
+        std::printf("%d season, as of week %d: %zu teams (%zu FBS), %zu conferences, %zu games\n", snap.meta.year,
+                    snap.meta.as_of_week, snap.n_teams(), snap.n_fbs(), snap.n_conf(), snap.n_games());
+        if (!dump_path.empty() && !write_file(dump_path, dump_snapshot(snap))) {
+            std::fprintf(stderr, "error: cannot write %s\n", dump_path.c_str());
+            return 1;
+        }
     } catch (const std::exception& e) {
         std::fprintf(stderr, "error: %s\n", e.what());
-        return 1;
-    }
-
-    std::printf("%s\n", snap.meta.label.c_str());
-    std::printf("%d season, as of week %d: %zu teams (%zu FBS), %zu conferences, %zu games\n", snap.meta.year,
-                snap.meta.as_of_week, snap.n_teams(), snap.n_fbs(), snap.n_conf(), snap.n_games());
-
-    if (!dump_path.empty() && !write_file(dump_path, dump_snapshot(snap))) {
-        std::fprintf(stderr, "error: cannot write %s\n", dump_path.c_str());
         return 1;
     }
     return 0;
