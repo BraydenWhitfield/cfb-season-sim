@@ -1,0 +1,197 @@
+// cfbsim: the C++ season simulator's command-line program.
+//
+//   cfbsim --build-info                       print compiler and flags as JSON
+//   cfbsim --snapshot DIR                     load a snapshot and print a summary
+//   cfbsim --snapshot DIR --dump-snapshot F   also write every loaded array to F
+//                                             as JSON (tests compare it to Python)
+//
+// Simulation modes are added in later PRs. Exit code 0 on success, 1 on a bad
+// snapshot, 2 on bad arguments.
+#include <charconv>
+#include <cstdio>
+#include <cstring>
+#include <exception>
+#include <fstream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "build_info.hpp"
+#include "snapshot.hpp"
+
+namespace {
+
+void usage() {
+    std::fprintf(stderr,
+                 "usage: cfbsim --build-info\n"
+                 "       cfbsim --snapshot DIR [--dump-snapshot FILE]\n");
+}
+
+// --- tiny JSON writer for --dump-snapshot and --build-info ---------------
+
+void write_string(std::string& out, std::string_view s) {
+    out += '"';
+    for (unsigned char c : s) {
+        if (c == '"') out += "\\\"";
+        else if (c == '\\') out += "\\\\";
+        else if (c < 0x20) {
+            char buf[8];
+            std::snprintf(buf, sizeof buf, "\\u%04x", c);
+            out += buf;
+        } else out += static_cast<char>(c);  // UTF-8 bytes pass through
+    }
+    out += '"';
+}
+
+void write_number(std::string& out, double v) {
+    // Shortest text that reads back as exactly the same double (like Python's
+    // repr), so the test can compare values with ==, not a tolerance.
+    char buf[32];
+    auto [end, ec] = std::to_chars(buf, buf + sizeof buf, v);
+    out.append(buf, end);
+}
+
+void write_number(std::string& out, std::int32_t v) { out += std::to_string(v); }
+void write_number(std::string& out, std::uint8_t v) { out += std::to_string(v); }
+
+void write_value(std::string& out, const std::string& v) { write_string(out, v); }
+template <class T>
+void write_value(std::string& out, T v) { write_number(out, v); }
+
+class ObjectWriter {
+public:
+    explicit ObjectWriter(std::string& out) : out_(out) { out_ += '{'; }
+    ~ObjectWriter() { out_ += "}"; }
+
+    template <class T>
+    void field(std::string_view key, const T& v) {
+        key_(key);
+        write_value(out_, v);
+    }
+
+    template <class T>
+    void array(std::string_view key, const std::vector<T>& v) {
+        key_(key);
+        out_ += '[';
+        for (std::size_t i = 0; i < v.size(); ++i) {
+            if (i) out_ += ',';
+            write_value(out_, v[i]);
+        }
+        out_ += ']';
+    }
+
+private:
+    void key_(std::string_view key) {
+        if (!first_) out_ += ",\n";
+        first_ = false;
+        write_string(out_, key);
+        out_ += ": ";
+    }
+    std::string& out_;
+    bool first_ = true;
+};
+
+std::string dump_snapshot(const cfb::Snapshot& s) {
+    std::string out;
+    {
+        ObjectWriter w(out);
+        const auto& m = s.meta;
+        w.field("year", m.year);
+        w.field("ratings", m.ratings);
+        w.field("label", m.label);
+        w.field("as_of_week", m.as_of_week);
+        w.field("avg_off", m.avg_off);
+        w.field("avg_def", m.avg_def);
+        w.field("avg_st", m.avg_st);
+        w.field("home_field_pts", m.home_field_pts);
+        w.field("last_regular_week", m.last_regular_week);
+        w.field("n_fbs", static_cast<std::int32_t>(s.n_fbs()));
+        w.array("team_name", s.team_name);
+        w.array("team_conf", s.team_conf);
+        w.array("team_is_fbs", s.team_is_fbs);
+        w.array("team_off", s.team_off);
+        w.array("team_def", s.team_def);
+        w.array("team_st", s.team_st);
+        w.array("team_rating", s.team_rating);
+        w.array("conf_name", s.conf_name);
+        w.array("conf_is_conference", s.conf_is_conference);
+        w.array("conf_has_ccg", s.conf_has_ccg);
+        w.array("conf_ccg_neutral", s.conf_ccg_neutral);
+        w.array("conf_ccg_week", s.conf_ccg_week);
+        w.array("conf_n_teams", s.conf_n_teams);
+        w.array("game_week", s.game_week);
+        w.array("game_home", s.game_home);
+        w.array("game_away", s.game_away);
+        w.array("game_neutral", s.game_neutral);
+        w.array("game_conf", s.game_conf);
+        w.array("game_played", s.game_played);
+        w.array("game_home_pts", s.game_home_pts);
+        w.array("game_away_pts", s.game_away_pts);
+    }
+    out += '\n';
+    return out;
+}
+
+std::string build_info_json() {
+    std::string out;
+    {
+        ObjectWriter w(out);
+        w.field("compiler", std::string(cfb::build_info::compiler_id) + " " + cfb::build_info::compiler_version);
+        w.field("build_type", std::string(cfb::build_info::build_type));
+        w.field("cxx_flags", std::string(cfb::build_info::cxx_flags));
+    }
+    out += '\n';
+    return out;
+}
+
+bool write_file(const std::string& path, const std::string& text) {
+    std::ofstream f(path, std::ios::binary);
+    f << text;
+    return static_cast<bool>(f);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    std::string snapshot_dir, dump_path;
+    bool build_info = false;
+    for (int i = 1; i < argc; ++i) {
+        std::string_view a = argv[i];
+        auto next = [&]() -> const char* { return i + 1 < argc ? argv[++i] : nullptr; };
+        if (a == "--build-info") {
+            build_info = true;
+        } else if (a == "--snapshot" || a == "--dump-snapshot") {
+            const char* v = next();
+            if (!v) { usage(); return 2; }
+            (a == "--snapshot" ? snapshot_dir : dump_path) = v;
+        } else {
+            std::fprintf(stderr, "unknown argument: %s\n", argv[i]);
+            usage();
+            return 2;
+        }
+    }
+
+    if (build_info) {
+        std::fputs(build_info_json().c_str(), stdout);
+        return 0;
+    }
+    if (snapshot_dir.empty()) { usage(); return 2; }
+
+    cfb::Snapshot snap;
+    try {
+        snap = cfb::load_snapshot(snapshot_dir);
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "error: %s\n", e.what());
+        return 1;
+    }
+
+    std::printf("%s\n", snap.meta.label.c_str());
+    std::printf("%d season, as of week %d: %zu teams (%zu FBS), %zu conferences, %zu games\n", snap.meta.year,
+                snap.meta.as_of_week, snap.n_teams(), snap.n_fbs(), snap.n_conf(), snap.n_games());
+
+    if (!dump_path.empty() && !write_file(dump_path, dump_snapshot(snap))) {
+        std::fprintf(stderr, "error: cannot write %s\n", dump_path.c_str());
+        return 1;
+    }
+    return 0;
+}
