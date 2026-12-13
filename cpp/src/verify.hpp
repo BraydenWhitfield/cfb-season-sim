@@ -32,13 +32,32 @@
 //            n_sims, wins_sum[n_teams], made_ccg[], conf_champ[], cfp[], bye[], title[]
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <string_view>
+#include <vector>
+
+#include "game.hpp"
 
 namespace cfb {
 
+// A game cases file, read and checked (also used by the CUDA program).
+struct GameCases {
+    GameParams params;
+    std::vector<Team> home, away;       // (n)
+    std::vector<std::uint8_t> neutral;  // (n)
+    std::vector<double> draws;          // (n x DrawLayout(params).size()), game by game
+    std::int32_t size = 0;              // DrawLayout(params).size()
+
+    std::int32_t n() const { return static_cast<std::int32_t>(home.size()); }
+};
+
+// Throws std::runtime_error on a malformed file, invalid parameters or a draw
+// outside [0, 1).
+GameCases read_game_cases(const std::filesystem::path& in);
+void write_game_results(const std::filesystem::path& out, const std::vector<GameResult>& results);
+
 // Reads game cases from `in`, simulates each game, writes results to `out`.
-// Throws std::runtime_error on a malformed file or a draw outside [0, 1).
 void verify_games(const std::filesystem::path& in, const std::filesystem::path& out);
 
 // Reads season draws, simulates each season of the snapshot's league with the

@@ -186,7 +186,8 @@ def write_game_cases(path: Path, params, home, away, neutral, draws) -> None:
     home = np.asarray(home, dtype="<f8").reshape(-1, 3)
     away = np.asarray(away, dtype="<f8").reshape(-1, 3)
     n = len(home)
-    draws = np.asarray(draws, dtype="<f8").reshape(n, -1)
+    draws = np.asarray(draws, dtype="<f8")
+    draws = draws.reshape(n, -1) if n else draws.reshape(0, 0)  # -1 is ambiguous with no games
     neutral = np.asarray(neutral, dtype=bool).reshape(n)
     header = struct.pack("<8s4i10d", GAME_CASES_MAGIC, n,
                          *(getattr(params, k) for k in _PARAM_INTS),
@@ -211,14 +212,18 @@ def read_game_results(path: Path):
     return cols.T.astype(np.int64)
 
 
-def verify_games(params, home, away, neutral, draws, workdir: Path):
-    """Run the C++ game model on exact draw lists; returns (n, 3) results."""
+def verify_games(params, home, away, neutral, draws, workdir: Path, impl: str = "cpp",
+                 extra_args: tuple[str, ...] = ()):
+    """Run the game model on exact draw lists; returns (n, 3) results.
+
+    impl "cpp" runs cfbsim (CPU), "cuda" runs cfbsim_cuda (one GPU thread per game)."""
     workdir = Path(workdir)
     cases, results = workdir / "game_cases.bin", workdir / "game_results.bin"
     write_game_cases(cases, params, home, away, neutral, draws)
-    r = run(["--verify-games", str(cases), "--out", str(results)])
+    runner = {"cpp": run, "cuda": run_cuda}[impl]
+    r = runner(["--verify-games", str(cases), "--out", str(results), *extra_args])
     if r.returncode != 0:
-        raise RuntimeError(f"cfbsim --verify-games failed: {r.stderr.strip()}")
+        raise RuntimeError(f"{impl} --verify-games failed: {r.stderr.strip()}")
     return read_game_results(results)
 
 
