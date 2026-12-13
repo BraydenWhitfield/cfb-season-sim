@@ -570,8 +570,9 @@ Each round's numbers come from its own A/B (both builds alternated in the
 same session), so rows from different days are only roughly comparable. Rounds
 1 and 2 removed memory traffic but bought little time on their own; round 3
 turned the freed-up latency budget into throughput by running more warps. The
-three-round limit is reached: optimization stops here. The benchmark (harness,
-size sweep, plot) is the next PR.
+three-round limit is reached: optimization stops here. Measured by the harness
+(end-to-end, 1M x 3): 863,911 seasons/s, 418x NumPy and 22.4x C++ with 20
+threads; size sweep, cold start and plot in [benchmarks.md](benchmarks.md#cuda-phase-3).
 
 ## Future work (not done: outside the three rounds)
 

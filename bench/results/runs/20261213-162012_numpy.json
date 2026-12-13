@@ -1,0 +1,118 @@
+{
+  "timestamp": "20261213-162012",
+  "implementation": "numpy",
+  "machine": {
+    "cpu": "13th Gen Intel(R) Core(TM) i7-13800H",
+    "cores_physical": 14,
+    "cores_logical": 20,
+    "cpu_max_mhz": 2900,
+    "ram_gib": 31.8,
+    "gpu": "NVIDIA GeForce RTX 4050 Laptop GPU, 591.55",
+    "os": "Windows-11-10.0.26300-SP0",
+    "python": "3.13.15",
+    "numpy": "2.5.5",
+    "blas": "scipy-openblas 0.3.34.237.2",
+    "plugged_in": true,
+    "power_plan": "Balanced",
+    "commit": "114c312",
+    "dirty": true
+  },
+  "snapshot": "2025_A_w00",
+  "rule": "sor",
+  "seed": 1,
+  "pinned_cpu": 0,
+  "measurements": [
+    {
+      "suite": "sweep",
+      "sims": 1000,
+      "batch": 500,
+      "threads": 1,
+      "chunk": null,
+      "schedule": null,
+      "times_s": [
+        0.5434222999901976,
+        0.5135201999801211,
+        0.5456673000007868,
+        0.5137992999807466,
+        0.5327681000053417
+      ],
+      "wall_s": null,
+      "median_s": 0.5327681000053417,
+      "min_s": 0.5135201999801211,
+      "max_s": 0.5456673000007868,
+      "repeats": 5,
+      "seasons_per_s": 1876.9892566577723,
+      "peak_mem_mib": 144.03125,
+      "load_seconds": 0.006571100006112829,
+      "stages": null
+    },
+    {
+      "suite": "sweep",
+      "sims": 10000,
+      "batch": 500,
+      "threads": 1,
+      "chunk": null,
+      "schedule": null,
+      "times_s": [
+        5.234440100000938,
+        5.421150599984685,
+        6.0880402000038885,
+        5.791695899999468,
+        5.443749800004298
+      ],
+      "wall_s": null,
+      "median_s": 5.443749800004298,
+      "min_s": 5.234440100000938,
+      "max_s": 6.0880402000038885,
+      "repeats": 5,
+      "seasons_per_s": 1836.96906863576,
+      "peak_mem_mib": 148.21875,
+      "load_seconds": 0.006092100025853142,
+      "stages": null
+    },
+    {
+      "suite": "sweep",
+      "sims": 100000,
+      "batch": 500,
+      "threads": 1,
+      "chunk": null,
+      "schedule": null,
+      "times_s": [
+        55.003822800004855,
+        52.71916099998634,
+        58.22914999999921
+      ],
+      "wall_s": null,
+      "median_s": 55.003822800004855,
+      "min_s": 52.71916099998634,
+      "max_s": 58.22914999999921,
+      "repeats": 3,
+      "seasons_per_s": 1818.0554534109795,
+      "peak_mem_mib": 150.0390625,
+      "load_seconds": 0.008242699987022206,
+      "stages": null
+    },
+    {
+      "suite": "sweep",
+      "sims": 1000000,
+      "batch": 500,
+      "threads": 1,
+      "chunk": null,
+      "schedule": null,
+      "times_s": [
+        544.5515065999934,
+        527.8106930000067,
+        517.7461137000064
+      ],
+      "wall_s": null,
+      "median_s": 527.8106930000067,
+      "min_s": 517.7461137000064,
+      "max_s": 544.5515065999934,
+      "repeats": 3,
+      "seasons_per_s": 1894.618682914761,
+      "peak_mem_mib": 150.48828125,
+      "load_seconds": 0.008612000005086884,
+      "stages": null
+    }
+  ]
+}
