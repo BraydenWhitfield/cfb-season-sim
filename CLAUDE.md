@@ -31,16 +31,23 @@ Git:
 
 ## Status (updated 2026-12-13)
 
-Phase 1 (Python/NumPy) and Phase 2 (C++/OpenMP) are done. Next: Phase 3 (CUDA).
+Phases 1-3 are complete: Python/NumPy, C++/OpenMP, and CUDA (kernel,
+verification, three optimization rounds). Remaining: PR 8 (CUDA benchmarks in
+the harness) and the README write-up.
 
 Benchmark: 2025 preseason snapshot `2025_A_w00` (878 games/season), rule `sor`,
-i7-13800H, plugged in, median of repeats. Details: docs/benchmarks.md.
+i7-13800H + RTX 4050 Laptop GPU (6 GB, cc 8.9, 20 SMs), plugged in, median of
+repeats. Details: docs/benchmarks.md (CPU), docs/cuda.md (GPU).
 
 | Version | Seasons/s | vs NumPy |
 |---|---|---|
 | NumPy baseline (1 thread, pinned) | 2,066 | 1.0x |
 | C++ single thread (pinned) | 3,716 | 1.8x |
 | C++ + OpenMP, 20 threads, 1M seasons | 38,581 | 18.7x |
+| CUDA, after 3 optimization rounds, 1M seasons | ~867,000 | ~420x |
+
+The CUDA number comes from the round-3 A/B run (`tools/ncu_report.py ab`), not
+yet from the harness; PR 8 measures it with `bench/run_bench.py`.
 
 Phase 1 decisions:
 - Possession-level game model; ratings option A (prior-year SP+, shrunk) for
@@ -60,8 +67,7 @@ Phase 2 decisions (docs/cpp.md):
 - Fast mode: Philox4x32-10, stream (seed, season), draw n = slot*73 + k, laid
   out like cuRAND's curand_init(seed, season, 0). Integer thresholds
   `ceil(p * 2^32)`, exactly equivalent to `u * 2^-32 < p`, so `cfbsim.philox`
-  + `season_ref` reproduce fast mode season for season. CUDA must use the same
-  streams and thresholds.
+  + `season_ref` reproduce fast mode season for season.
 - OpenMP: parallel over 256-season chunks, `schedule(dynamic)` (+9% over static
   on the hybrid CPU), per-thread scratch and tallies; identical results for any
   thread count.
@@ -69,8 +75,84 @@ Phase 2 decisions (docs/cpp.md):
   NumPy 1M reference; power check with home field 3.5 must fail). C++ 1M run
   passes (max |z| 3.70 < 4.36).
 
-Open items:
-- Single-thread C++ tuning (branchy possession loop, Philox cost), measured
-  one change at a time.
-- Phase 3: install CUDA Toolkit <= 13.1 (driver 591.55 supports up to 13.1;
-  VS 2022 is a supported host compiler). The user writes the CUDA kernels.
+Phase 3 decisions (docs/cuda.md):
+- Who writes what: for Phase 3 the user decided Claude writes all code,
+  kernels included (overriding the split under Working style). After each PR,
+  Claude gives a line-by-line walkthrough of the GPU-specific parts
+  (thread-to-season mapping, memory layout, race-free tallies, divergence)
+  before the user merges.
+- Toolchain: CUDA 13.1.1 (nvcc 13.1.115, driver 591.55 kept), sm_89, static
+  cudart, `--fmad=false` (bit-exact doubles), `-lineinfo`, host flags
+  `/fp:precise /MD`. Separate `cfbsim_cuda.exe` (same CMake project), launched
+  via `cfbsim.cpp.run_sims(..., impl="cuda")`. Nsight Compute 2025.4.1 is not
+  on PATH (`C:\Program Files\NVIDIA Corporation\Nsight Compute 2025.4.1\ncu.bat`).
+- Shared code: `CFB_HD` (`__host__ __device__`) on philox.hpp and game.hpp, so
+  the GPU runs the same `play_game_t` as the CPU.
+- Kernel: one thread per season; per-thread scratch in local memory; the
+  league in a `__grid_constant__` struct of device pointers. Tallies: shared
+  per-block counters (shared `atomicAdd` for sparse events, `__reduce_add_sync`
+  + one atomic per warp for wins), then one 64-bit global `atomicAdd` per
+  (field, team). Launched in batches because of the Windows watchdog.
+- Verification: no season-level run with Python draws on the GPU (decided).
+  Instead: GPU `--verify-games` identical to Python at game level; fast mode
+  identical to C++ season for season; 1M seed 1 counts and odds files
+  byte-identical to the C++ run; `compare_odds` pass; compute-sanitizer
+  (racecheck, memcheck, synccheck, initcheck) clean. pytest: 267 tests.
+- Size sweep for PR 8: 1k, 10k, 100k, 1M for all three; 10M for C++ and CUDA
+  only.
+
+Optimization rounds (limit of 3 reached; no more rounds). Each was one change,
+profiled with Nsight Compute, kept only if faster in alternating A/B runs and
+exact. Summaries in `bench/results/ncu/`.
+1. Draws in registers (+2.6%, 620k -> 636k): a game's random numbers were
+   kept in an indexed buffer, which forces local memory (registers can't be
+   indexed at run time). A one-block Philox cache in four named variables cut
+   local loads 48% and memory stalls 75%. Most of the gain was lost to
+   divergence: each thread refills the Philox cache at a different moment, so
+   the warp runs the 10-round Philox loop once per subset (active lanes
+   19.7 -> 13.9 of 32, instructions +37%). Registers also rose 66 -> 104, so
+   occupancy fell 58% -> 33%.
+2. Committee-sort keys next to team ids (+1.8%, 632k -> 643k): replaced the
+   planned divergence round because memory was still the top stall reason
+   (rule agreed in advance). Sorting `(key, team)` pairs removed a dependent
+   load chain; local loads -35%.
+3. Launch configuration (+33.9%, 648k -> 867k): `__maxnreg__(64)` raised
+   occupancy 33% -> 67% (56-72 registers is a plateau; below 56 spills in the
+   inner loops cost more than the extra warps hide, and 100% occupancy at 32
+   registers is slower than 33% at 104). Block size only matters through
+   occupancy. Batch 65,536 -> 262,144: 20,480 seasons run at once, so small
+   batches end with a partly empty last wave and pay launch overhead more
+   often. 262,144 takes ~0.3 s per launch; the Windows watchdog kills kernels
+   after ~2 s, so larger batches (524,288 = 0.6 s, +2%) were not worth the
+   reduced headroom.
+Lesson across rounds: rounds 1-2 removed memory traffic but bought little on
+their own; round 3 turned it into throughput by running more warps to hide
+the remaining latency.
+
+Measurement rules:
+- Plugged in, lid open, median of repeats.
+- Nsight Compute locks the SM clock to base (1.78 GHz) by default, which
+  shifts the balance between instructions and memory latency: round 1 looked
+  15% slower at base clocks yet was faster in real runs. Profile with
+  `--clocks base` and `--clocks none`; decide on real runs.
+- Thermal drift: the same build measured 20 minutes apart differed by 2%.
+  Compare builds with alternating A/B runs (`tools/ncu_report.py ab`, 6 pairs).
+- Stall samples land on the instruction that waits, not the one that loads;
+  find traffic sources with the source page's local-memory sector counts.
+
+Future work (documented in docs/cuda.md, not done):
+- Committee sort: insertion sort over all 136 FBS teams, though only the top
+  ~30 matter; a partial selection would remove most remaining local traffic.
+  Must be done in C++ too to keep the benchmark fair.
+- Warp divergence on the score branch / Philox refill (13.9 of 32 lanes
+  active): generate a game's blocks in lockstep, mask the possession loop.
+- 8-bit scratch counters (~3% of traffic); shared tallies sized to the league
+  (dynamic shared memory) to lift the 12-blocks-per-SM cap for small blocks.
+- Single-thread C++ tuning (branchy possession loop, Philox cost).
+
+Next steps:
+1. PR 8: CUDA in the harness (`bench/run_bench.py --impl cuda`), the size sweep
+   (above), a NumPy vs C++ vs CUDA throughput plot, docs/benchmarks.md with
+   time, seasons/s and hardware for every version, and this table updated from
+   the harness numbers.
+2. README write-up of the whole project.
