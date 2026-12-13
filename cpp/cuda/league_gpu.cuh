@@ -30,7 +30,6 @@ struct DeviceLeague {
     GameParams params;
     std::int32_t n_teams, n_fbs, n_conf, n_games;
     std::int32_t draws_per_game;  // DrawLayout size (73)
-    std::int32_t reg_draws;       // regulation draws generated up front (DrawLayout::ot(), 32)
 
     // teams (n_teams)
     const Team* teams;

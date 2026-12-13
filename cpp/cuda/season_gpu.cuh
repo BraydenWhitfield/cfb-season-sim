@@ -46,11 +46,53 @@ struct SeasonScratch {
     std::int32_t champion;
 };
 
-// ---- random numbers: the device twin of FastSeasonDraws (season.hpp)
+// ---- random numbers: one Philox block cached in registers
+//
+// PhiloxStream (philox.hpp) keeps its cached block in an array indexed by
+// n % 4 at run time. A GPU thread can't index its registers, so the compiler
+// puts such an array in local memory (DRAM, behind L1/L2). RegisterStream
+// keeps the 4 words in 4 named variables and picks one with selects
+// (k == 0 ? w0 : ...), which the compiler can keep in registers. Same numbers,
+// same stream layout.
+class RegisterStream {
+public:
+    __device__ RegisterStream(std::uint64_t seed, std::uint64_t season)
+        : k0_(static_cast<std::uint32_t>(seed)), k1_(static_cast<std::uint32_t>(seed >> 32)),
+          s0_(static_cast<std::uint32_t>(season)), s1_(static_cast<std::uint32_t>(season >> 32)) {}
+
+    __device__ std::uint32_t operator()(std::uint64_t n) {
+        const std::uint64_t block = n >> 2;
+        if (block != block_) {
+            const PhiloxBlock b = philox4x32_10(
+                PhiloxBlock{{static_cast<std::uint32_t>(block), static_cast<std::uint32_t>(block >> 32), s0_, s1_}},
+                k0_, k1_);
+            w0_ = b[0];
+            w1_ = b[1];
+            w2_ = b[2];
+            w3_ = b[3];
+            block_ = block;
+        }
+        const std::uint32_t k = static_cast<std::uint32_t>(n) & 3u;
+        return k == 0 ? w0_ : (k == 1 ? w1_ : (k == 2 ? w2_ : w3_));
+    }
+
+private:
+    std::uint32_t k0_, k1_, s0_, s1_;
+    std::uint64_t block_ = ~std::uint64_t{0};  // no block computed yet
+    std::uint32_t w0_ = 0, w1_ = 0, w2_ = 0, w3_ = 0;
+};
+
+// The device twin of FastSeasonDraws (season.hpp): the same numbers.
 //
 // Season s reads Philox stream (seed, s); game slot j owns numbers
 // j*K .. j*K+K-1 (regular games, then one slot per conference, then the 11
 // playoff games), followed by one tiebreak number per team.
+//
+// Unlike FastSeasonDraws, a game's numbers are not generated into a buffer
+// first: they come straight from the register cache, in the order the game
+// reads them (0, 31, then the possessions). That costs about 2 extra Philox
+// blocks per game (blocks 0 and 7 are computed twice) but keeps the whole
+// game out of local memory (docs/cuda.md, optimization round 1).
 class GpuDraws {
 public:
     __device__ GpuDraws(const DeviceLeague& lg, std::uint64_t seed, std::uint64_t season)
@@ -68,21 +110,14 @@ public:
     }
 
 private:
-    // As FastSeasonDraws::play: the regulation numbers in one pass, overtime
-    // numbers from the stream only if the game is tied.
     __device__ GameResult play(std::int32_t slot, const MatchupThresholds& m) {
         const std::uint64_t base = static_cast<std::uint64_t>(slot) * static_cast<std::uint64_t>(lg_.draws_per_game);
-        const std::int32_t n_reg = lg_.reg_draws;  // <= 64, checked when the League is uploaded
-        stream_.fill(base, reg_, n_reg);
-        return play_game_t(
-            m,
-            [&](std::int32_t i) { return i < n_reg ? reg_[i] : stream_(base + static_cast<std::uint64_t>(i)); },
-            lg_.params);
+        return play_game_t(m, [&](std::int32_t i) { return stream_(base + static_cast<std::uint64_t>(i)); },
+                           lg_.params);
     }
 
     const DeviceLeague& lg_;
-    PhiloxStream stream_;
-    std::uint32_t reg_[64];
+    RegisterStream stream_;
 };
 
 namespace detail {

@@ -30,7 +30,6 @@ DeviceLeagueStorage::DeviceLeagueStorage(const League& lg)
     check_limit(lg.h2h_size, kMaxH2H, "head-to-head cells");
     for (std::int32_t c = 0; c < lg.n_conf; ++c) check_limit(lg.conf_size(c), kMaxConfSize, "conference members");
     const DrawLayout layout(lg.params);
-    check_limit(layout.ot(), 64, "regulation draws per game");  // GpuDraws' buffer
 
     DeviceLeague& v = view_;
     v.params = lg.params;
@@ -39,7 +38,6 @@ DeviceLeagueStorage::DeviceLeagueStorage(const League& lg)
     v.n_conf = lg.n_conf;
     v.n_games = lg.n_games;
     v.draws_per_game = layout.size();
-    v.reg_draws = layout.ot();
     v.teams = teams_.get();
     v.team_conf = team_conf_.get();
     v.team_rating = team_rating_.get();

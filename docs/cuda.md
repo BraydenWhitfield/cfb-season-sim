@@ -3,7 +3,8 @@
 A second program, `cfbsim_cuda.exe`, built from the same CMake project as the
 C++ simulator and launched by the same benchmark harness. This page grows with
 each Phase 3 PR: the toolchain and a first kernel, shared CPU/GPU code,
-Philox and the game model on the GPU, then the season kernel (fast mode).
+Philox and the game model on the GPU, the season kernel (fast mode), then
+the optimization rounds.
 
 ## Toolchain
 
@@ -222,10 +223,12 @@ inactive but still take part in the warp-wide sums (below).
 
 `season_gpu.cuh` is the device twin of `season.cpp`, step by step:
 
-- `GpuDraws` is `FastSeasonDraws`: the same slot layout (game `j` owns numbers
-  `j*73 .. j*73+72`, then one tiebreak number per team), regulation numbers
-  generated in one `fill`, overtime numbers only if tied, and the shared
-  `play_game_t` / `prepare_matchup` / `to_thresholds` from `game.hpp`.
+- `GpuDraws` gives the same numbers as `FastSeasonDraws`: the same slot layout
+  (game `j` owns numbers `j*73 .. j*73+72`, then one tiebreak number per team)
+  and the shared `play_game_t` / `prepare_matchup` / `to_thresholds` from
+  `game.hpp`. (Since optimization round 1 it reads them from a one-block
+  register cache instead of generating a game's regulation numbers into a
+  buffer first.)
 - `std::stable_sort` becomes an insertion sort. Insertion sort is stable, and
   any two stable sorts with the same comparator and starting order produce the
   same order, so standings and rankings are identical.
@@ -317,3 +320,111 @@ benchmark with the harness and the optimization rounds come in later PRs.
 (both rules); timing JSON fields; the odds
 CSV byte-identical to Python's writer; bad arguments; a league larger than the
 scratch limits rejected with a clear error.
+
+## Optimization rounds
+
+At most three rounds, each: profile the kernel with Nsight Compute, make **one**
+change, profile again, measure real throughput, keep the change only if it is
+faster and every exactness test still passes (the 1M counts file stays
+byte-identical to the C++ run).
+
+**Tools** (`tools/ncu_report.py`):
+
+```powershell
+python tools/ncu_report.py profile NAME [--clocks base|none]   # ncu --set full, one launch of 65,536 seasons
+python tools/ncu_report.py bench NAME                           # 1M seasons x 5, median, real clocks
+python tools/ncu_report.py ab NAME --a base.exe --b new.exe     # alternate two builds, 6 pairs
+```
+
+Summaries (key metrics, hottest source lines, throughput) are committed in
+`bench/results/ncu/NAME.json`; the `.ncu-rep` reports (28 MB each) stay in
+`build/ncu/`, open them with `ncu-ui` for the full source view.
+
+Three measurement lessons from round 1:
+
+- **Nsight Compute locks the SM clock to base (1.78 GHz) by default.** That
+  makes profiles repeatable, but it changes the balance between instruction
+  cost and memory latency (which doesn't scale with the SM clock). A change
+  that trades memory waits for more instructions can look 15% slower at base
+  clocks and be faster at real clocks. Durations are compared with
+  `--clocks none` as well, and decisions are made on real runs.
+- **Thermal drift**: the same build measured 20 minutes apart differed by 2%
+  (633k vs 621k seasons/s). Small changes are judged with `ab`, which
+  alternates the two builds so both see the same temperature.
+- **Stalls are not traffic.** Nsight's stall samples land on the instruction
+  that *waits* (often a comparison), not the one that loads. Ranking source
+  lines by local-memory sectors (the source page's "L2 Theoretical Sectors
+  Local") showed where the traffic comes from.
+
+### Round 1: memory layout
+
+**Baseline profile** (`r1_before.json`, 65,536 seasons, base clocks):
+
+| metric | value |
+|---|---|
+| warp cycles per issued instruction | 19.1, of which **11.5 waiting on L1TEX** (local/global memory): 60% |
+| L1 hit rate / L2 hit rate | 38% / 96%: the scratch is served from L2, slowly; DRAM is only 24% busy |
+| local-memory loads | 2.13 billion 32-byte sectors = about 1 MB per season |
+| compute throughput | 33% of peak; an instruction issued in 34% of cycles |
+| registers, occupancy | 66 per thread, 58% theoretical, 54% achieved |
+
+Where the local-memory traffic comes from (by source line):
+
+| source | share |
+|---|---|
+| a game's 32 regulation numbers: `PhiloxStream::fill` writes them through an indexed `PhiloxBlock` into the `reg_[64]` buffer, the game reads them back | **48%** |
+| committee ranking: insertion sort over 136 teams reading `w.sor[ranking[j]]` | 33% |
+| records (`wins`, `losses`, head-to-head, ...) | 3% |
+
+The plan's candidate for this round, shrinking the record counters to 8 bits,
+would have addressed about 3% of the traffic, so the round targeted the draw
+buffer instead.
+
+**Why the buffer is in local memory:** a GPU thread's registers can't be
+indexed at run time. `reg_[i]` with a run-time `i` (and `b[j]` inside `fill`)
+forces the compiler to put the array in local memory: DRAM behind L1/L2,
+hundreds of cycles away.
+
+**The change** (`season_gpu.cuh`): `RegisterStream`, a one-block Philox cache
+in four named variables, with the word chosen by selects
+(`k == 0 ? w0 : k == 1 ? w1 : ...`) so nothing is indexed and it can stay in
+registers. `GpuDraws` reads every number through it, in the game's order
+(0, 31, then the possessions); blocks 0 and 7 of a game are computed twice
+(about 25% more Philox work). The numbers are the same, so the results are
+identical; the C++ code is unchanged.
+
+**Result:**
+
+| | before | after | |
+|---|---|---|---|
+| local load / store sectors | 2.13 B / 703 M | 1.11 B / 183 M | **-48% / -74%** |
+| L1TEX stall cycles per issue | 11.5 | 2.85 | **-75%** |
+| L1 hit rate | 38% | 48% | |
+| warp instructions | 5.66 B | 7.74 B | +37% |
+| active threads per warp | 19.7 | 13.9 | more divergence |
+| registers, theoretical occupancy | 66, 58% | 104, 33% | |
+| kernel duration, profiler at base clocks | 120.4 ms | 137.9 ms | +15% |
+| kernel duration, profiler at real clocks | 105.2 ms | 105.8 ms | +0.6% |
+| **throughput, real runs (1M seasons, 6 alternating pairs)** | **620,535** | **636,379** | **+2.6%** (B faster in all 6 pairs) |
+
+**Kept**, as a small gain. The memory stalls fell by three quarters, but most of
+that was spent elsewhere:
+
+- **Divergence.** With `fill`, all 32 threads generate their 8 Philox blocks
+  in lockstep. With the cache, each thread needs a new block at a different
+  moment (half the warp reads the away team's possessions first, and the
+  possession counts differ), so the 10-round Philox branch runs several times,
+  for different subsets of the warp: average active threads per instruction
+  fell from 19.7 to 13.9, and instructions rose 37%.
+- **Occupancy.** The cache's variables raised the register count from 66 to
+  104 per thread, so 4 blocks of 128 fit on an SM instead of 7.
+
+Both are the subjects of the next two rounds (divergence, launch
+configuration).
+
+**Remaining local traffic** after round 1 (`r1_registers.json`): the committee
+ranking's insertion sort is now about **66%** of it (`w.sor[a]` comparisons
+44%, the loop 18%, moves 4%), the conference standings' fractions about 15%.
+Keeping the sort keys next to the elements being moved (sorting `(SOR, team)`
+pairs instead of team ids that point into `sor[]`) is the obvious next memory
+change; it is outside the three planned rounds.

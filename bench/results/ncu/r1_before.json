@@ -1,0 +1,223 @@
+{
+  "report": "r1_before",
+  "metrics": {
+    "duration_ns": 120.436,
+    "cycles": 214978101.0,
+    "warp_instructions": 5658324447.0,
+    "sm_throughput_pct": 32.985986,
+    "memory_throughput_pct": 57.049735,
+    "l1_hit_pct": 38.425605,
+    "l2_hit_pct": 96.391282,
+    "local_load_sectors": 2126113393.0,
+    "local_store_sectors": 702799888.0,
+    "local_load_requests": 430394859.0,
+    "global_load_sectors": 162212891.0,
+    "l2_sectors_from_l1": 2149104391.0,
+    "active_threads_per_warp": 19.75,
+    "warp_cycles_per_issue": 19.091166,
+    "stall_long_scoreboard": 11.4835,
+    "stall_lg_throttle": 0.169173,
+    "stall_short_scoreboard": 0.334916,
+    "stall_wait": 2.643583,
+    "stall_barrier": 0.200775,
+    "stall_math_pipe": 0.425159,
+    "stall_no_instruction": 0.735278,
+    "issue_active_pct": 34.108129,
+    "achieved_occupancy_pct": 54.246427,
+    "theoretical_occupancy_pct": 58.333333,
+    "registers_per_thread": 66.0,
+    "local_bytes_per_thread": 30640.0,
+    "block_size": 128.0,
+    "grid_size": 512.0
+  },
+  "hot_lines": [
+    {
+      "file": "game.hpp",
+      "line": 200,
+      "stall_samples": 1063910,
+      "share_pct": 24.7,
+      "source": "if (u < s.td) pts += 7;"
+    },
+    {
+      "file": "season_gpu.cuh",
+      "line": 212,
+      "stall_samples": 695245,
+      "share_pct": 16.1,
+      "source": "if (w.sor[a] != w.sor[b]) return w.sor[a] > w.sor[b];"
+    },
+    {
+      "file": "game.hpp",
+      "line": 201,
+      "stall_samples": 396219,
+      "share_pct": 9.2,
+      "source": "else if (u < s.score) pts += 3;"
+    },
+    {
+      "file": "game.hpp",
+      "line": 198,
+      "stall_samples": 185604,
+      "share_pct": 4.3,
+      "source": "for (std::int32_t i = 0; i < n; ++i) {"
+    },
+    {
+      "file": "philox.hpp",
+      "line": 78,
+      "stall_samples": 176288,
+      "share_pct": 4.1,
+      "source": "for (std::uint64_t j = n & 3; j < 4 && n < end; ++j, ++n) *out++ = b[j];"
+    },
+    {
+      "file": "season_gpu.cuh",
+      "line": 101,
+      "stall_samples": 169391,
+      "share_pct": 3.9,
+      "source": "while (j >= 0 && less(x, a[j])) {  // strictly better only: equal keys keep their order"
+    },
+    {
+      "file": "season_gpu.cuh",
+      "line": 79,
+      "stall_samples": 167206,
+      "share_pct": 3.9,
+      "source": "[&](std::int32_t i) { return i < n_reg ? reg_[i] : stream_(base + static_cast<std::uint64_t>(i)); },"
+    },
+    {
+      "file": "game.hpp",
+      "line": 199,
+      "stall_samples": 98042,
+      "share_pct": 2.3,
+      "source": "const auto u = draw(first + i);"
+    },
+    {
+      "file": "philox.hpp",
+      "line": 45,
+      "stall_samples": 89951,
+      "share_pct": 2.1,
+      "source": "const std::uint64_t p1 = std::uint64_t{M1} * ctr[2];"
+    },
+    {
+      "file": "philox.hpp",
+      "line": 67,
+      "stall_samples": 75327,
+      "share_pct": 1.7,
+      "source": "return out_[n & 3];"
+    },
+    {
+      "file": "philox.hpp",
+      "line": 48,
+      "stall_samples": 69574,
+      "share_pct": 1.6,
+      "source": "ctr = PhiloxBlock{{hi1 ^ ctr[1] ^ k0, lo1, hi0 ^ ctr[3] ^ k1, lo0}};"
+    },
+    {
+      "file": "season_gpu.cuh",
+      "line": 157,
+      "stall_samples": 69154,
+      "share_pct": 1.6,
+      "source": "if (j != i && cp_n[j] * cp_d[i] == cp_n[i] * cp_d[j]) {"
+    },
+    {
+      "file": "season_gpu.cuh",
+      "line": 158,
+      "stall_samples": 55579,
+      "share_pct": 1.3,
+      "source": "won += h2h[i * m + j];"
+    },
+    {
+      "file": "run_gpu.cu",
+      "line": 98,
+      "stall_samples": 55041,
+      "share_pct": 1.3,
+      "source": "for (std::int32_t i = threadIdx.x; i < kFields * nt; i += blockDim.x) {"
+    },
+    {
+      "file": "philox.hpp",
+      "line": 63,
+      "stall_samples": 45909,
+      "share_pct": 1.1,
+      "source": "if (block != block_) {"
+    },
+    {
+      "file": "season_gpu.cuh",
+      "line": 127,
+      "stall_samples": 44662,
+      "share_pct": 1.0,
+      "source": "++w.losses[loss];"
+    },
+    {
+      "file": "season_gpu.cuh",
+      "line": 126,
+      "stall_samples": 42336,
+      "share_pct": 1.0,
+      "source": "++w.wins[win];"
+    },
+    {
+      "file": "season_gpu.cuh",
+      "line": 135,
+      "stall_samples": 36724,
+      "share_pct": 0.9,
+      "source": "++w.h2h[lg.h2h_offset[c] + lg.member_pos[win] * m + lg.member_pos[loss]];"
+    },
+    {
+      "file": "game.hpp",
+      "line": 225,
+      "stall_samples": 36171,
+      "share_pct": 0.8,
+      "source": "return u < s.td ? 7 : (u < score ? 3 : 0);"
+    },
+    {
+      "file": "philox.hpp",
+      "line": 75,
+      "stall_samples": 33154,
+      "share_pct": 0.8,
+      "source": "while (n < end) {"
+    },
+    {
+      "file": "season_gpu.cuh",
+      "line": 171,
+      "stall_samples": 32306,
+      "share_pct": 0.7,
+      "source": "std::int64_t x = cp_n[a] * cp_d[b], y = cp_n[b] * cp_d[a];"
+    },
+    {
+      "file": "season_gpu.cuh",
+      "line": 129,
+      "stall_samples": 28308,
+      "share_pct": 0.7,
+      "source": "++w.conf_wins[win];"
+    },
+    {
+      "file": "season_gpu.cuh",
+      "line": 173,
+      "stall_samples": 28019,
+      "share_pct": 0.6,
+      "source": "x = hh_n[a] * hh_d[b];"
+    },
+    {
+      "file": "season_gpu.cuh",
+      "line": 159,
+      "stall_samples": 27744,
+      "share_pct": 0.6,
+      "source": "lost += h2h[j * m + i];"
+    },
+    {
+      "file": "philox.hpp",
+      "line": 44,
+      "stall_samples": 26079,
+      "share_pct": 0.6,
+      "source": "const std::uint64_t p0 = std::uint64_t{M0} * ctr[0];"
+    }
+  ],
+  "bench": {
+    "sims": 1000000,
+    "repeats": 5,
+    "block": 128,
+    "seasons_per_second_median": 632965.8755437178,
+    "seasons_per_second_min": 630980.9103035396,
+    "seasons_per_second_max": 633825.2641355869,
+    "kernel_seasons_per_second_median": 633368.1330960853,
+    "sim_seconds_median": 1.579864,
+    "registers_per_thread": 66,
+    "local_bytes_per_thread": 30640,
+    "theoretical_occupancy": 0.5833333333333334
+  }
+}
