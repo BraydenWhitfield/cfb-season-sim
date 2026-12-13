@@ -4,6 +4,7 @@
     python tools/ncu_report.py summary NAME [--top 25]
     python tools/ncu_report.py bench NAME [--sims 1000000] [--repeats 5] [--block 128]
     python tools/ncu_report.py ab NAME --a A.exe --b B.exe [--repeats 6]
+    python tools/ncu_report.py sweep NAME --exe E.exe --blocks 64,128 [--batches 65536] [--repeats 3]
 
 `profile` runs `ncu --set full` on one launch of the season kernel (snapshot
 2025_A_w00, seed 1) and saves build/ncu/NAME.ncu-rep. `--clocks none` profiles at
@@ -181,6 +182,37 @@ def ab(name: str, exe_a: Path, exe_b: Path, sims: int, repeats: int, block: int,
     return out
 
 
+def sweep(name: str, exe: Path, blocks: list[int], batches: list[int], sims: int, repeats: int,
+          extra: list[str]) -> list[dict]:
+    """Every (block, batch) combination, `repeats` runs each, median; appended to NAME.json."""
+    import statistics
+    import tempfile
+
+    rows = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for block in blocks:
+            for batch in batches:
+                runs = [run_once(exe, sims, 1 + 1000 * i, block, ["--batch", str(batch), *extra], tmp,
+                                 f"{block}_{batch}_{i}") for i in range(repeats)]
+                t = runs[0]
+                row = {"exe": exe.name, "block": block, "batch": batch,
+                       "seasons_per_second_median": statistics.median(r["seasons_per_second"] for r in runs),
+                       "registers_per_thread": t["registers_per_thread"],
+                       "local_bytes_per_thread": t["local_bytes_per_thread"],
+                       "blocks_per_sm": t["blocks_per_sm"], "theoretical_occupancy": t["theoretical_occupancy"],
+                       "launches": t["launches"], "seconds_per_launch": t["kernel_seconds"] / t["launches"]}
+                rows.append(row)
+                print(f"  {exe.name:18s} block {block:4d} batch {batch:8d}: {row['seasons_per_second_median']:>10,.0f}"
+                      f" seasons/s  regs {row['registers_per_thread']:3d}  occupancy "
+                      f"{100 * row['theoretical_occupancy']:4.0f}%  {1000 * row['seconds_per_launch']:6.0f} ms/launch")
+    path = RESULTS / f"{name}.json"
+    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"report": name}
+    data.setdefault("sweep", []).extend(rows)
+    RESULTS.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    return rows
+
+
 def bench(name: str, sims: int, repeats: int, block: int, extra: list[str]) -> dict:
     import statistics
     import tempfile
@@ -220,7 +252,7 @@ def bench(name: str, sims: int, repeats: int, block: int, extra: list[str]) -> d
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["profile", "summary", "bench", "ab"])
+    ap.add_argument("command", choices=["profile", "summary", "bench", "ab", "sweep"])
     ap.add_argument("name")
     ap.add_argument("--sims", type=int, default=65536)
     ap.add_argument("--block", type=int, default=128)
@@ -228,11 +260,18 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--repeats", type=int, default=5)
     ap.add_argument("--clocks", default="base", choices=["base", "none"],
                     help="profile: lock clocks to base (default, repeatable) or leave them free (real speed)")
-    ap.add_argument("--exe", type=Path, help="profile: build to profile (default build/cpp/cfbsim_cuda.exe)")
+    ap.add_argument("--exe", type=Path, help="profile/sweep: build to use (default build/cpp/cfbsim_cuda.exe)")
+    ap.add_argument("--blocks", default="128", help="sweep: comma-separated block sizes")
+    ap.add_argument("--batches", default="65536", help="sweep: comma-separated batch sizes")
     ap.add_argument("--a", type=Path, help="ab: build A (the baseline)")
     ap.add_argument("--b", type=Path, help="ab: build B (the change)")
     ap.add_argument("extra", nargs="*", help="extra cfbsim_cuda arguments (after --)")
     args = ap.parse_args(argv)
+    if args.command == "sweep":
+        sweep(args.name, args.exe or ROOT / "build" / "cpp" / "cfbsim_cuda.exe",
+              [int(x) for x in args.blocks.split(",")], [int(x) for x in args.batches.split(",")],
+              args.sims if args.sims != 65536 else 1_000_000, args.repeats if args.repeats != 5 else 3, args.extra)
+        return 0
     if args.command == "ab":
         ab(args.name, args.a, args.b, args.sims if args.sims != 65536 else 1_000_000, args.repeats, args.block,
            args.extra)

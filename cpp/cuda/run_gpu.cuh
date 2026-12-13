@@ -10,12 +10,15 @@
 
 namespace cfb::cuda {
 
+// Register cap of the season kernel (__maxnreg__), chosen in optimization round 3.
+inline constexpr int kSeasonKernelRegisters = 64;
+
 struct GpuRunOptions {
     std::int64_t n_sims = 0;
     std::uint64_t seed = 0;
     Rule rule = Rule::Sor;
     int block = 128;              // threads (= seasons) per block; a multiple of 32
-    std::int64_t batch = 65536;   // seasons per kernel launch (Windows kills kernels running > ~2 s)
+    std::int64_t batch = 262144;  // seasons per kernel launch (~0.3 s; Windows kills kernels running > ~2 s)
     bool keep_outcomes = false;   // also return every season's outcome (small runs, for tests)
 };
 

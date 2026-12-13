@@ -284,7 +284,7 @@ identical for any block size, batch size, or block scheduling order**
 
 Windows stops a kernel that runs longer than about 2 s (`kernel_timeout: 1` in
 `--device-info`). The host launches `--batch` seasons at a time (default
-65,536, about 90 ms per launch), waits for each launch with a CUDA event
+262,144 since optimization round 3, about 0.3 s per launch), waits for each launch with a CUDA event
 (which also reports faults inside the kernel), and accumulates into the same
 global totals; tallies are copied back once at the end.
 
@@ -334,6 +334,7 @@ byte-identical to the C++ run).
 python tools/ncu_report.py profile NAME [--clocks base|none]   # ncu --set full, one launch of 65,536 seasons
 python tools/ncu_report.py bench NAME                           # 1M seasons x 5, median, real clocks
 python tools/ncu_report.py ab NAME --a base.exe --b new.exe     # alternate two builds, 6 pairs
+python tools/ncu_report.py sweep NAME --exe E.exe --blocks 64,128 --batches 65536   # 1M x 3 per combination
 ```
 
 Summaries (key metrics, hottest source lines, throughput) are committed in
@@ -475,6 +476,103 @@ half of the long-scoreboard stalls. What remains is the insertion sort itself:
 O(n^2) moves through local memory, ~4,600 per season, each a local load and
 store. Memory is still the top stall reason (32.7%).
 
+### Round 3: launch configuration
+
+The plan's round 3. Launch configuration means three numbers: threads per
+block, registers per thread (which together decide **occupancy**: how many
+warps an SM keeps resident to switch between), and seasons per launch. Each
+was swept on real runs (1M seasons, median of 3, real clocks) before choosing;
+the sweeps are in `bench/results/ncu/r3_launch.json`.
+
+**Block size at 104 registers** (the round-2 build, batch 65,536):
+
+| block | 32 | 64 | 96 | 128 | 192 | 256 | 384 | 512 |
+|---|---|---|---|---|---|---|---|---|
+| occupancy | 25% | 33% | 31% | 33% | 25% | 33% | 25% | 33% |
+| seasons/s | 552k | 662k | 637k | 653k | 562k | 653k | 546k | 594k |
+
+Block size only matters through occupancy. At 104 registers per thread a warp
+needs 104 x 32 = 3,328 registers; the SM's 65,536 are split into 4 quarters of
+16,384, each holding 4 such warps, so at most **16 warps** (512 threads, 33%)
+fit, and only whole blocks: 128 threads = 4 warps, 4 blocks, 33%; 192 = 6
+warps, 2 blocks = 12 warps, 25%; 96 = 3 warps, 5 blocks = 15 warps, 31%.
+Block 32 would fit 16 blocks by registers but is capped at 12 by shared memory
+(below), 25%. Every block size that reaches 33% is within 1.5% of the others.
+The lever is the register count.
+
+**Register cap** (separate builds with `-maxrregcount=N`; the compiler keeps
+whatever doesn't fit in local memory, "spills"):
+
+| registers | 104 | 96 | 80 | 72 | **64** | 56 | 48 | 40 | 32 |
+|---|---|---|---|---|---|---|---|---|---|
+| occupancy at block 128 | 33% | 42% | 50% | 58% | **67%** | 75% | 83% | 100% | 100% |
+| seasons/s, block 128 | 653k | 731k | 769k | 796k | **801k** | 794k | 777k | 741k | 675k |
+| seasons/s, block 256 | 653k | 669k | 758k | 755k | 799k | 789k | 786k | 751k | 694k |
+| local bytes per thread | 31,104 | 31,104 | 31,136 | 31,168 | 31,184 | 31,216 | 31,248 | 31,296 | 31,312 |
+
+A plateau from 56 to 72 registers, then a decline: below 56 the spilled
+values are in the inner loops (the Philox state, the possession loop), and the
+extra loads cost more than the extra warps hide. 100% occupancy at 32
+registers is *slower* than 33% at 104. Block 64 stays at 50% at any register
+count: each block reserves 7 KB of shared tallies plus 1 KB the system keeps,
+so 12 blocks (768 threads) fill the SM's 100 KB.
+
+**Batch size** (64 registers, block 128):
+
+| seasons per launch | 8,192 | 16,384 | 32,768 | 65,536 | 131,072 | **262,144** | 524,288 |
+|---|---|---|---|---|---|---|---|
+| ms per launch | 16 | 25 | 44 | 79 | 151 | **293** | 580 |
+| seasons/s | 497k | 637k | 731k | 788k | 829k | **852k** | 869k |
+
+Two costs shrink as batches grow. Each launch has a fixed cost (start-up,
+zeroing and adding the block tallies, the host waiting on an event). And the
+**tail**: at 67% occupancy the GPU runs 20 SMs x 1,024 = 20,480 seasons at a
+time, so 65,536 seasons are 3.2 "waves" and the last one runs 20% full; at
+262,144 the partial wave is under 7% of the work, and blocks that finish early
+are replaced by new ones instead of leaving SMs idle. 524,288 adds 2% but runs
+0.6 s per launch: in power-saving clocks or with a larger league that gets
+closer to the ~2 s watchdog. 262,144 keeps about 7x headroom.
+
+**The change**: `__maxnreg__(64)` on the season kernel
+(`kSeasonKernelRegisters` in `run_gpu.cuh`; a per-kernel register cap, CUDA
+12.4+, so the other kernels are unaffected) and a default batch of 262,144. The
+block stays at 128. A test checks the kernel stays at <= 64 registers and 2/3
+occupancy, so a compiler change that ignored the cap would be noticed.
+
+**Result:**
+
+| | round 2 | round 3 | |
+|---|---|---|---|
+| registers, theoretical / achieved occupancy | 104, 33% / 32% | 64, 67% / 60% | |
+| local load sectors | 719 M | 720 M | +0.1% (the spills) |
+| warp instructions | 7.69 B | 7.82 B | +1.7% |
+| cycles with an instruction issued | 42% | 58% | |
+| warp cycles per issued instruction | 9.1 | 12.5 | each warp waits longer, but there are twice as many |
+| kernel duration, profiler, base / real clocks (one 65,536 launch) | 130.5 / 102.5 ms | 96.2 / 81.0 ms | **-26% / -21%** |
+| **throughput, real runs (1M seasons, 6 alternating pairs, each build's defaults)** | **647,541** | **866,775** | **+33.9%** (B faster in all 6 pairs) |
+
+**Kept.** About +22% comes from the register cap and about +8% from the batch
+size (the sweep). This time the profiler at base clocks agreed with real runs:
+the change adds warps without adding instructions or memory traffic. Every
+exactness test passes; the 1M counts and odds files are still byte-identical to
+the C++ run.
+
+### Summary of the three rounds
+
+| build | seasons/s (1M, real clocks) | change |
+|---|---|---|
+| season kernel (PR #19) | ~620k-695k | baseline (695k was a cold first run; 620k in the round-1 A/B) |
+| round 1: draws in registers | 636k | +2.6% |
+| round 2: sort keys next to team ids | 643k | +1.8% |
+| round 3: 64 registers, batch 262,144 | **867k** | **+33.9%** |
+
+Each round's numbers come from its own A/B (both builds alternated in the
+same session), so rows from different days are only roughly comparable. Rounds
+1 and 2 removed memory traffic but bought little time on their own; round 3
+turned the freed-up latency budget into throughput by running more warps. The
+three-round limit is reached: optimization stops here. The benchmark (harness,
+size sweep, plot) is the next PR.
+
 ## Future work (not done: outside the three rounds)
 
 **Warp divergence on the score branch** (the planned round 2, replaced by the
@@ -505,3 +603,10 @@ so it should be done in both implementations to keep the benchmark fair.
 
 **Smaller scratch counters** (the original round-1 idea): records as 8-bit
 values. About 3% of local traffic in the baseline; low priority.
+
+**Shared tallies sized to the league** (seen in round 3): the block tallies
+are sized for `kMaxTeams` (256) although the 2025 league has 136 teams, so a
+block reserves 7 KB of shared memory where 3.8 KB would do. That caps small
+blocks at 12 per SM. It doesn't limit the chosen block of 128 (8 blocks fit),
+so it was left alone; dynamic shared memory (`extern __shared__`, sized at
+launch) would lift the cap if smaller blocks were ever wanted.

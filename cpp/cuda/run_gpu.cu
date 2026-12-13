@@ -43,7 +43,14 @@ enum Field { kWins, kWinsSq, kMadeCcg, kConfChamp, kCfp, kBye, kTitle, kFields }
 // __grid_constant__: the League struct stays in the kernel's parameter space
 // (constant memory) even though the device functions take it by reference;
 // without it the compiler would first copy it into each thread's local memory.
-__global__ void season_kernel(const __grid_constant__ DeviceLeague lg, std::uint64_t seed, std::int64_t first_season,
+//
+// __maxnreg__(64): left alone, the compiler gives each thread 104 registers.
+// An SM has 65,536, so only 4 blocks of 128 threads (33% occupancy) fit at
+// once. Capped at 64, 8 blocks fit (67%): more warps to switch to while others
+// wait on memory. The compiler keeps the rest in local memory (a few spilled
+// values). Round 3 of docs/cuda.md: 56-72 registers is the plateau, below 56
+// the spills cost more than the extra warps bring.
+__global__ void __maxnreg__(kSeasonKernelRegisters) season_kernel(const __grid_constant__ DeviceLeague lg, std::uint64_t seed, std::int64_t first_season,
                               std::int64_t n_seasons, Rule rule, unsigned long long* __restrict__ tallies,
                               std::int32_t* __restrict__ outcomes, std::int64_t outcome_size) {
     __shared__ unsigned int block_tally[kFields * kMaxTeams];
