@@ -1,12 +1,36 @@
-timestamp,implementation,suite,snapshot,rule,sims,batch,repeats,median_s,min_s,max_s,seasons_per_s,peak_mem_mib,pinned_cpu,plugged_in,power_plan,cpu,commit,dirty,python,numpy
-20261212-163608,numpy,batch-sweep,2025_A_w00,sor,50000,250,3,24.7433,24.4128,24.9459,2020.8,94.0,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5
-20261212-163608,numpy,batch-sweep,2025_A_w00,sor,50000,500,3,24.3107,24.2708,25.2026,2056.7,148.0,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5
-20261212-163608,numpy,batch-sweep,2025_A_w00,sor,50000,1000,3,24.359,24.2704,24.4219,2052.6,250.4,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5
-20261212-163608,numpy,batch-sweep,2025_A_w00,sor,50000,2000,3,24.6284,24.4908,24.6407,2030.2,458.3,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5
-20261212-163608,numpy,batch-sweep,2025_A_w00,sor,50000,4000,3,25.1766,25.0299,25.4753,1986.0,872.3,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5
-20261212-163608,numpy,single,2025_A_w00,sor,1000000,500,1,493.9283,493.9283,493.9283,2024.6,149.6,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5
-20261212-163608,numpy,size-sweep,2025_A_w00,sor,1000,500,5,0.4909,0.4889,0.4927,2037.0,142.9,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5
-20261212-163608,numpy,size-sweep,2025_A_w00,sor,10000,500,5,4.9397,4.8751,4.9472,2024.4,147.3,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5
-20261212-163608,numpy,size-sweep,2025_A_w00,sor,100000,500,3,48.5381,48.0737,48.582,2060.2,148.8,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5
-20261212-163608,numpy,stages,2025_A_w00,sor,50000,500,1,24.4703,24.4703,24.4703,2043.3,148.4,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5
-20261212-174907,numpy,repeats,2025_A_w00,sor,200000,500,5,96.8019,95.9815,97.0924,2066.1,149.0,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,b6c02d7,False,3.13.15,2.5.5
+timestamp,implementation,suite,snapshot,rule,sims,batch,repeats,median_s,min_s,max_s,seasons_per_s,peak_mem_mib,pinned_cpu,plugged_in,power_plan,cpu,commit,dirty,python,numpy,threads,chunk,schedule,wall_s,compiler
+20261212-163608,numpy,batch-sweep,2025_A_w00,sor,50000,250,3,24.7433,24.4128,24.9459,2020.8,94.0,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5,1,,,,
+20261212-163608,numpy,batch-sweep,2025_A_w00,sor,50000,500,3,24.3107,24.2708,25.2026,2056.7,148.0,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5,1,,,,
+20261212-163608,numpy,batch-sweep,2025_A_w00,sor,50000,1000,3,24.359,24.2704,24.4219,2052.6,250.4,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5,1,,,,
+20261212-163608,numpy,batch-sweep,2025_A_w00,sor,50000,2000,3,24.6284,24.4908,24.6407,2030.2,458.3,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5,1,,,,
+20261212-163608,numpy,batch-sweep,2025_A_w00,sor,50000,4000,3,25.1766,25.0299,25.4753,1986.0,872.3,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5,1,,,,
+20261212-163608,numpy,single,2025_A_w00,sor,1000000,500,1,493.9283,493.9283,493.9283,2024.6,149.6,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5,1,,,,
+20261212-163608,numpy,size-sweep,2025_A_w00,sor,1000,500,5,0.4909,0.4889,0.4927,2037.0,142.9,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5,1,,,,
+20261212-163608,numpy,size-sweep,2025_A_w00,sor,10000,500,5,4.9397,4.8751,4.9472,2024.4,147.3,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5,1,,,,
+20261212-163608,numpy,size-sweep,2025_A_w00,sor,100000,500,3,48.5381,48.0737,48.582,2060.2,148.8,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5,1,,,,
+20261212-163608,numpy,stages,2025_A_w00,sor,50000,500,1,24.4703,24.4703,24.4703,2043.3,148.4,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,7acc151,False,3.13.15,2.5.5,1,,,,
+20261212-174907,numpy,repeats,2025_A_w00,sor,200000,500,5,96.8019,95.9815,97.0924,2066.1,149.0,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,b6c02d7,False,3.13.15,2.5.5,1,,,,
+20261212-205300,cpp,single-thread,2025_A_w00,sor,200000,,5,53.8205,53.1027,54.9566,3716.1,5.8,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,386068d,False,3.13.15,,1,256,dynamic,54.1756,MSVC 19.44.35230.0
+20261212-205300,cpp,all-cores,2025_A_w00,sor,1000000,,5,25.9192,25.4804,26.8523,38581.4,7.7,,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,386068d,False,3.13.15,,20,256,dynamic,26.0671,MSVC 19.44.35230.0
+20261212-205300,cpp,single,2025_A_w00,sor,1000000,,1,24.9042,24.9042,24.9042,40153.8,7.4,,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,386068d,False,3.13.15,,20,256,dynamic,25.094,MSVC 19.44.35230.0
+20261212-205300,cpp,thread-scaling,2025_A_w00,sor,100000,,3,26.8174,26.8049,26.8466,3728.9,5.8,0,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,386068d,False,3.13.15,,1,256,dynamic,27.1338,MSVC 19.44.35230.0
+20261212-205300,cpp,thread-scaling,2025_A_w00,sor,100000,,3,13.5124,13.4468,13.5212,7400.6,5.9,,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,386068d,False,3.13.15,,2,256,dynamic,13.6994,MSVC 19.44.35230.0
+20261212-205300,cpp,thread-scaling,2025_A_w00,sor,100000,,3,6.8345,6.8076,7.1974,14631.6,6.1,,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,386068d,False,3.13.15,,4,256,dynamic,6.966,MSVC 19.44.35230.0
+20261212-205300,cpp,thread-scaling,2025_A_w00,sor,100000,,3,5.5384,5.4561,5.5425,18055.7,6.2,,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,386068d,False,3.13.15,,6,256,dynamic,5.686,MSVC 19.44.35230.0
+20261212-205300,cpp,thread-scaling,2025_A_w00,sor,100000,,3,4.6502,4.6302,4.706,21504.5,6.4,,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,386068d,False,3.13.15,,8,256,dynamic,4.8203,MSVC 19.44.35230.0
+20261212-205300,cpp,thread-scaling,2025_A_w00,sor,100000,,3,3.4825,3.3665,3.5594,28715.3,6.6,,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,386068d,False,3.13.15,,12,256,dynamic,3.67,MSVC 19.44.35230.0
+20261212-205300,cpp,thread-scaling,2025_A_w00,sor,100000,,3,2.7539,2.7299,2.7547,36312.2,7.1,,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,386068d,False,3.13.15,,16,256,dynamic,2.921,MSVC 19.44.35230.0
+20261212-205300,cpp,thread-scaling,2025_A_w00,sor,100000,,3,2.3984,2.3929,2.4125,41695.2,7.7,,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,386068d,False,3.13.15,,20,256,dynamic,2.5734,MSVC 19.44.35230.0
+20261212-205300,cpp,size-sweep,2025_A_w00,sor,1000,,5,0.1207,0.0899,0.1329,8283.3,7.6,,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,386068d,False,3.13.15,,20,256,dynamic,0.2731,MSVC 19.44.35230.0
+20261212-205300,cpp,size-sweep,2025_A_w00,sor,10000,,5,0.267,0.2652,0.2676,37452.2,7.4,,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,386068d,False,3.13.15,,20,256,dynamic,0.412,MSVC 19.44.35230.0
+20261212-205300,cpp,size-sweep,2025_A_w00,sor,100000,,3,2.4193,2.4113,2.5862,41333.9,7.7,,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,386068d,False,3.13.15,,20,256,dynamic,2.5879,MSVC 19.44.35230.0
+20261212-205300,cpp,cold-start,2025_A_w00,sor,1000,,5,0.124,0.1051,0.1274,8065.9,7.0,,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,386068d,False,3.13.15,,20,256,dynamic,0.164,MSVC 19.44.35230.0
+20261212-205300,cpp,cold-start,2025_A_w00,sor,10000,,5,0.2717,0.2686,0.2739,36806.7,7.0,,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,386068d,False,3.13.15,,20,256,dynamic,0.309,MSVC 19.44.35230.0
+20261212-205300,cpp,cold-start,2025_A_w00,sor,100000,,3,2.4079,2.4055,2.4317,41530.4,7.0,,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,386068d,False,3.13.15,,20,256,dynamic,2.4529,MSVC 19.44.35230.0
+20261212-205300,cpp,schedule,2025_A_w00,sor,200000,,3,4.7261,4.7094,4.7467,42318.2,7.3,,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,386068d,False,3.13.15,,20,16,dynamic,4.8008,MSVC 19.44.35230.0
+20261212-205300,cpp,schedule,2025_A_w00,sor,200000,,3,4.7537,4.7219,4.8389,42072.5,7.7,,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,386068d,False,3.13.15,,20,64,dynamic,4.8345,MSVC 19.44.35230.0
+20261212-205300,cpp,schedule,2025_A_w00,sor,200000,,3,4.7696,4.762,4.8903,41932.6,7.4,,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,386068d,False,3.13.15,,20,256,dynamic,4.9397,MSVC 19.44.35230.0
+20261212-205300,cpp,schedule,2025_A_w00,sor,200000,,3,4.9782,4.9614,4.9864,40175.1,7.9,,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,386068d,False,3.13.15,,20,1024,dynamic,5.3494,MSVC 19.44.35230.0
+20261212-205300,cpp,schedule,2025_A_w00,sor,200000,,3,5.3212,5.2841,5.3385,37585.2,7.6,,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,386068d,False,3.13.15,,20,4096,dynamic,5.6754,MSVC 19.44.35230.0
+20261212-205300,cpp,schedule,2025_A_w00,sor,200000,,3,5.1471,5.123,5.1633,38856.6,7.4,,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,386068d,False,3.13.15,,20,256,static,5.3159,MSVC 19.44.35230.0
+20261212-205300,cpp,schedule,2025_A_w00,sor,200000,,3,5.1893,5.1076,5.2652,38541.0,7.7,,True,Balanced,13th Gen Intel(R) Core(TM) i7-13800H,386068d,False,3.13.15,,20,10000,static,5.5702,MSVC 19.44.35230.0

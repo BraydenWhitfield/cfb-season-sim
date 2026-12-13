@@ -1,27 +1,45 @@
-"""Benchmark harness for the season simulator.
+"""Benchmark harness for the season simulator (NumPy and C++ versions).
 
 Usage (run plugged in, from the repo root):
-    python bench/run_bench.py                    # full NumPy suite (~30 min)
-    python bench/run_bench.py --suite quick      # smoke test (seconds)
+    python bench/run_bench.py                         # full NumPy suite (~30 min)
+    python bench/run_bench.py --impl cpp              # full C++ suite (~45 min)
+    python bench/run_bench.py --suite quick [--impl cpp]   # smoke test (seconds)
 
-Each measurement runs in a fresh worker process:
+Each measurement runs in a fresh process:
     * load the snapshot (timed separately);
-    * one untimed warm-up batch;
-    * the timed run (fast mode, `cfbsim.season.run`);
+    * an untimed warm-up (NumPy: one batch; C++: 1,000 seasons, which also
+      starts the OpenMP threads);
+    * the timed run (fast mode). NumPy: `cfbsim.season.run`. C++: `cfbsim.exe
+      --sims`, timed inside the program around the season loop; the whole
+      process's wall time (start-up and load included) is recorded too;
     * peak memory = the process's peak working set.
+Single-threaded runs are pinned to one performance core (--pin, default CPU 0).
+Multi-threaded C++ runs are not pinned, and wait --cooldown seconds first, so
+each starts from a similar temperature (a laptop's clocks drop as it heats up).
 
 Results:
     bench/results/benchmarks.csv       one row per measurement (appended)
-    bench/results/runs/<stamp>.json    everything: all timings, stages, machine info
-    bench/results/odds_numpy_<snapshot>_<sims>.csv   odds from the largest run, the
-                                       reference later versions must match statistically
+    bench/results/runs/<stamp>_<impl>.json   everything: all timings, machine info
+    bench/results/odds_<impl>_<snapshot>_1M.csv   odds from the 1M run (NumPy's is the
+                                       reference later versions must match statistically)
+    bench/results/counts_cpp_<snapshot>_1M.csv    C++ raw tallies of that run
 
-Full suite, in order:
+NumPy full suite, in order:
     1. batch sweep    250..4000 seasons per batch, 50k seasons, 3 repeats; the fastest is used below
     2. repeats        200k seasons x 5 (median, min, max)
     3. single 1M      1,000,000 seasons once (also the 1M point of the size sweep); saves odds
     4. size sweep     1k, 10k (5 repeats), 100k (3 repeats) seasons
     5. stages         one instrumented 50k run: time per pipeline stage
+
+C++ full suite, in order:
+    1. single thread  200k seasons x 5, pinned to a performance core
+    2. all cores      1M seasons x 5, 20 threads
+    3. single 1M      all cores, saves odds + counts, statistical check vs the NumPy reference
+    4. thread scaling 1, 2, 4, 6, 8, 12, 16, 20 threads, 100k seasons x 3
+    5. size sweep     all cores: 1k, 10k (5 repeats), 100k (3 repeats) seasons; then the same
+                      without warm-up ("cold-start"): whole-process time = start-up + load + run
+    6. scheduling     all cores, 200k x 3: dynamic with chunks 16..4096 seasons, static
+                      round-robin (chunk 256), static one block per thread
 """
 
 from __future__ import annotations
@@ -34,17 +52,20 @@ import platform
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "bench" / "results"
 DEFAULT_SNAPSHOT = ROOT / "data" / "snapshots" / "2025_A_w00"
-IMPLEMENTATION = "numpy"
+NUMPY_REFERENCE = RESULTS / "odds_numpy_2025_A_w00_1M.csv"
 CSV_FIELDS = ["timestamp", "implementation", "suite", "snapshot", "rule", "sims", "batch",
               "repeats", "median_s", "min_s", "max_s", "seasons_per_s", "peak_mem_mib",
               "pinned_cpu", "plugged_in", "power_plan", "cpu", "commit", "dirty",
-              "python", "numpy"]
+              "python", "numpy", "threads", "chunk", "schedule", "wall_s", "compiler"]
+CPP_THREAD_COUNTS = (1, 2, 4, 6, 8, 12, 16, 20)
+CPP_WARMUP = 1000
 
 
 # ---------------------------------------------------------------- worker (one measurement)
@@ -79,7 +100,7 @@ def worker(args) -> None:
                       "stages": stages, "numpy": np.__version__}))
 
 
-def measure(snapshot, sims, batch, seed, rule, pin, stages=False, odds_out=None) -> dict:
+def measure_numpy(snapshot, sims, batch, seed, rule, pin, stages=False, odds_out=None) -> dict:
     cmd = [sys.executable, str(Path(__file__).resolve()), "worker", "--snapshot", str(snapshot),
            "--sims", str(sims), "--batch", str(batch), "--seed", str(seed), "--rule", rule]
     if pin is not None:
@@ -90,6 +111,31 @@ def measure(snapshot, sims, batch, seed, rule, pin, stages=False, odds_out=None)
         cmd += ["--odds-out", str(odds_out)]
     out = subprocess.run(cmd, capture_output=True, text=True, check=True, cwd=ROOT)
     return json.loads(out.stdout.strip().splitlines()[-1])
+
+
+def measure_cpp(exe, snapshot, sims, threads, seed, rule, pin, chunk=256, schedule="dynamic",
+                odds_out=None, counts_out=None, warmup=True) -> dict:
+    """One C++ run. `seconds` is the program's own timer around the season loop
+    (after load and warm-up), like the NumPy worker; `wall_seconds` is the
+    whole process: start-up, load, warm-up (if any) and run."""
+    with tempfile.TemporaryDirectory() as td:
+        timing = Path(td) / "timing.json"
+        cmd = [str(exe), "--snapshot", str(snapshot), "--sims", str(sims), "--seed", str(seed),
+               "--rule", rule, "--threads", str(threads), "--chunk", str(chunk), "--schedule", schedule,
+               "--warmup", str(min(CPP_WARMUP, sims) if warmup else 0), "--timing", str(timing)]
+        if pin is not None:
+            cmd += ["--pin", str(pin)]
+        if odds_out:
+            cmd += ["--odds", str(odds_out)]
+        if counts_out:
+            cmd += ["--counts", str(counts_out)]
+        t0 = time.perf_counter()
+        subprocess.run(cmd, capture_output=True, text=True, check=True, cwd=ROOT)
+        wall = time.perf_counter() - t0
+        t = json.loads(timing.read_text(encoding="utf-8"))
+    return {"seconds": t["sim_seconds"], "load_seconds": t["load_seconds"], "wall_seconds": wall,
+            "peak_mem_mib": t["peak_mem_mib"], "threads": t["threads"], "chunk": t["chunk"],
+            "schedule": t["schedule"], "stages": None}
 
 
 # ---------------------------------------------------------------- machine info
@@ -157,6 +203,31 @@ def keep_awake(on: bool) -> None:
     ctypes.windll.kernel32.SetThreadExecutionState(flags)
 
 
+# ---------------------------------------------------------------- results file
+
+def append_rows(path: Path, rows: list[dict]) -> None:
+    """Append rows to benchmarks.csv. A file written with an older column list
+    is rewritten with the current one first (old NumPy rows get threads = 1)."""
+    if path.exists():
+        with open(path, newline="", encoding="utf-8") as f:
+            reader = csv.DictReader(f)
+            old_fields, old_rows = reader.fieldnames, list(reader)
+        if old_fields != CSV_FIELDS:
+            for r in old_rows:
+                if r.get("implementation") == "numpy" and not r.get("threads"):
+                    r["threads"] = "1"
+            with open(path, "w", newline="", encoding="utf-8") as f:
+                wr = csv.DictWriter(f, fieldnames=CSV_FIELDS, lineterminator="\n", restval="")
+                wr.writeheader()
+                wr.writerows(old_rows)
+    new = not path.exists()
+    with open(path, "a", newline="", encoding="utf-8") as f:
+        wr = csv.DictWriter(f, fieldnames=CSV_FIELDS, lineterminator="\n", restval="")
+        if new:
+            wr.writeheader()
+        wr.writerows(rows)
+
+
 # ---------------------------------------------------------------- driver
 
 def summarize(times) -> dict:
@@ -165,7 +236,7 @@ def summarize(times) -> dict:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Benchmark the NumPy season simulator.")
+    ap = argparse.ArgumentParser(description="Benchmark the season simulator.")
     sub = ap.add_subparsers(dest="cmd")
     w = sub.add_parser("worker")
     w.add_argument("--snapshot", required=True)
@@ -176,6 +247,7 @@ def main() -> None:
     w.add_argument("--pin", type=int)
     w.add_argument("--stages", action="store_true")
     w.add_argument("--odds-out")
+    ap.add_argument("--impl", choices=["numpy", "cpp"], default="numpy")
     ap.add_argument("--suite", choices=["full", "quick"], default="full")
     ap.add_argument("--snapshot", default=str(DEFAULT_SNAPSHOT))
     ap.add_argument("--seed", type=int, default=1)
@@ -184,15 +256,24 @@ def main() -> None:
                     help="logical CPU to pin to (-1: no pinning). CPU 0 is a performance core "
                          "on Intel hybrid CPUs")
     ap.add_argument("--results", default=str(RESULTS))
-    ap.add_argument("--steps", default="1,2,3,4,5",
-                    help="full-suite steps to run, e.g. 2 (repeats only)")
-    ap.add_argument("--batch", type=int, help="batch size when step 1 is skipped")
+    ap.add_argument("--steps", help="full-suite steps to run, e.g. 2 (default: all)")
+    ap.add_argument("--batch", type=int, help="NumPy: batch size when step 1 is skipped")
+    ap.add_argument("--cooldown", type=float, default=30.0,
+                    help="C++: seconds to rest before each multi-threaded run (default 30)")
     args = ap.parse_args()
     if args.cmd == "worker":
         return worker(args)
 
     pin = None if args.pin < 0 else args.pin
+    impl = args.impl
     info = machine_info()
+    exe = None
+    if impl == "cpp":
+        sys.path.insert(0, str(ROOT / "src"))
+        from cfbsim import cpp
+        exe = cpp.build()
+        info["cpp_build"] = cpp.build_info()
+    compiler = info["cpp_build"]["compiler"] if impl == "cpp" else ""
     if info["plugged_in"] is False:
         print("WARNING: running on battery; benchmarks should run plugged in.", file=sys.stderr)
     if info["dirty"]:
@@ -200,78 +281,144 @@ def main() -> None:
     results = Path(args.results)
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     snap_name = Path(args.snapshot).name
-    rows, record = [], {"timestamp": stamp, "implementation": IMPLEMENTATION, "machine": info,
+    rows, record = [], {"timestamp": stamp, "implementation": impl, "machine": info,
                         "snapshot": snap_name, "rule": args.rule, "seed": args.seed,
                         "pinned_cpu": pin, "measurements": []}
 
-    def go(suite, sims, batch, repeats, stages=False, odds_out=None):
-        times, last = [], None
+    def go(suite, sims, repeats, batch=None, threads=1, chunk=256, schedule="dynamic",
+           stages=False, odds_out=None, counts_out=None, warmup=True):
+        times, walls, last = [], [], None
+        run_pin = pin if threads == 1 else None
         for i in range(repeats):
-            last = measure(args.snapshot, sims, batch, args.seed + 1000 * i, args.rule, pin,
-                           stages, odds_out if i == 0 else None)
+            seed = args.seed + 1000 * i
+            first = i == 0
+            if impl == "numpy":
+                last = measure_numpy(args.snapshot, sims, batch, seed, args.rule, run_pin, stages,
+                                     odds_out if first else None)
+            else:
+                if threads != 1 and args.cooldown > 0:
+                    time.sleep(args.cooldown)
+                last = measure_cpp(exe, args.snapshot, sims, threads, seed, args.rule, run_pin, chunk,
+                                   schedule, odds_out if first else None, counts_out if first else None,
+                                   warmup)
+                walls.append(last["wall_seconds"])
             times.append(last["seconds"])
-            print(f"  {suite:12s} sims={sims:>9,} batch={batch:>5} run {i + 1}/{repeats}: "
-                  f"{last['seconds']:8.2f} s  ({sims / last['seconds']:,.0f} seasons/s, "
+            what = f"batch={batch:>5}" if impl == "numpy" else f"threads={last['threads']:>2} {schedule[:3]} chunk={chunk:>5}"
+            print(f"  {suite:14s} sims={sims:>9,} {what} run {i + 1}/{repeats}: "
+                  f"{last['seconds']:8.3f} s  ({sims / last['seconds']:,.0f} seasons/s, "
                   f"peak {last['peak_mem_mib']:.0f} MiB)", flush=True)
         s = summarize(times)
-        m = {"suite": suite, "sims": sims, "batch": batch, "times_s": times, **s,
+        m = {"suite": suite, "sims": sims, "batch": batch, "threads": threads if impl == "numpy" else last["threads"],
+             "chunk": chunk if impl == "cpp" else None, "schedule": schedule if impl == "cpp" else None,
+             "times_s": times, "wall_s": walls or None, **s,
              "seasons_per_s": sims / s["median_s"], "peak_mem_mib": last["peak_mem_mib"],
              "load_seconds": last["load_seconds"], "stages": last["stages"]}
         record["measurements"].append(m)
-        rows.append({"timestamp": stamp, "implementation": IMPLEMENTATION, "suite": suite,
-                     "snapshot": snap_name, "rule": args.rule, "sims": sims, "batch": batch,
+        rows.append({"timestamp": stamp, "implementation": impl, "suite": suite,
+                     "snapshot": snap_name, "rule": args.rule, "sims": sims,
+                     "batch": batch if impl == "numpy" else "",
                      "repeats": s["repeats"], "median_s": round(s["median_s"], 4),
                      "min_s": round(s["min_s"], 4), "max_s": round(s["max_s"], 4),
                      "seasons_per_s": round(sims / s["median_s"], 1),
-                     "peak_mem_mib": round(last["peak_mem_mib"], 1), "pinned_cpu": pin,
+                     "peak_mem_mib": round(last["peak_mem_mib"], 1), "pinned_cpu": run_pin,
                      "plugged_in": info["plugged_in"], "power_plan": info["power_plan"],
                      "cpu": info["cpu"], "commit": info["commit"], "dirty": info["dirty"],
-                     "python": info["python"], "numpy": info["numpy"]})
+                     "python": info["python"], "numpy": info["numpy"] if impl == "numpy" else "",
+                     "threads": m["threads"], "chunk": m["chunk"] or "", "schedule": m["schedule"] or "",
+                     "wall_s": round(statistics.median(walls), 4) if walls else "", "compiler": compiler})
         return m
 
     keep_awake(True)
-    print(f"{info['cpu']} | plugged in: {info['plugged_in']} | power plan: {info['power_plan']} "
-          f"| pinned CPU: {pin} | commit {info['commit']}{' (dirty)' if info['dirty'] else ''}")
-    if args.suite == "quick":
-        go("quick", 2000, 500, 2)
-        go("stages", 2000, 500, 1, stages=True)
+    print(f"{impl} | {info['cpu']} | plugged in: {info['plugged_in']} | power plan: {info['power_plan']} "
+          f"| pinned CPU (1 thread): {pin} | commit {info['commit']}{' (dirty)' if info['dirty'] else ''}")
+    if impl == "numpy":
+        run_numpy_suite(args, go, record, results, snap_name)
     else:
-        steps = {int(x) for x in args.steps.split(",")}
-        batch = args.batch or 1000
-        if 1 in steps:
-            print("1. batch sweep")
-            best = min((go("batch-sweep", 50_000, b, 3) for b in (250, 500, 1000, 2000, 4000)),
-                       key=lambda m: m["median_s"])
-            batch = best["batch"]
-            print(f"   fastest batch: {batch}")
-        record["batch"] = batch
-        if 2 in steps:
-            print("2. repeats")
-            go("repeats", 200_000, batch, 5)
-        if 3 in steps:
-            print("3. single 1M (also the 1M size-sweep point)")
-            go("single", 1_000_000, batch, 1,
-               odds_out=results / f"odds_{IMPLEMENTATION}_{snap_name}_1M.csv")
-        if 4 in steps:
-            print("4. size sweep")
-            for sims, reps in ((1_000, 5), (10_000, 5), (100_000, 3)):
-                go("size-sweep", sims, min(batch, sims), reps)
-        if 5 in steps:
-            print("5. stages")
-            go("stages", 50_000, batch, 1, stages=True)
+        run_cpp_suite(args, go, record, results, snap_name, info)
     keep_awake(False)
 
     (results / "runs").mkdir(parents=True, exist_ok=True)
-    (results / "runs" / f"{stamp}_{IMPLEMENTATION}.json").write_text(
+    (results / "runs" / f"{stamp}_{impl}.json").write_text(
         json.dumps(record, indent=2) + "\n", encoding="utf-8", newline="\n")
-    path = results / "benchmarks.csv"
-    new = not path.exists()
-    with open(path, "a", newline="", encoding="utf-8") as f:
-        wr = csv.DictWriter(f, fieldnames=CSV_FIELDS, lineterminator="\n")
-        if new:
-            wr.writeheader()
-        wr.writerows(rows)
-    print(f"\nwrote {path} and runs/{stamp}_{IMPLEMENTATION}.json")
+    append_rows(results / "benchmarks.csv", rows)
+    print(f"\nwrote {results / 'benchmarks.csv'} and runs/{stamp}_{impl}.json")
+
+
+def run_numpy_suite(args, go, record, results, snap_name) -> None:
+    if args.suite == "quick":
+        go("quick", 2000, 2, batch=500)
+        go("stages", 2000, 1, batch=500, stages=True)
+        return
+    steps = {int(x) for x in (args.steps or "1,2,3,4,5").split(",")}
+    batch = args.batch or 1000
+    if 1 in steps:
+        print("1. batch sweep")
+        best = min((go("batch-sweep", 50_000, 3, batch=b) for b in (250, 500, 1000, 2000, 4000)),
+                   key=lambda m: m["median_s"])
+        batch = best["batch"]
+        print(f"   fastest batch: {batch}")
+    record["batch"] = batch
+    if 2 in steps:
+        print("2. repeats")
+        go("repeats", 200_000, 5, batch=batch)
+    if 3 in steps:
+        print("3. single 1M (also the 1M size-sweep point)")
+        go("single", 1_000_000, 1, batch=batch, odds_out=results / f"odds_numpy_{snap_name}_1M.csv")
+    if 4 in steps:
+        print("4. size sweep")
+        for sims, reps in ((1_000, 5), (10_000, 5), (100_000, 3)):
+            go("size-sweep", sims, reps, batch=min(batch, sims))
+    if 5 in steps:
+        print("5. stages")
+        go("stages", 50_000, 1, batch=batch, stages=True)
+
+
+def statistical_check(counts_path: Path) -> dict:
+    """C++ 1M tallies vs the NumPy 1M reference odds (cfbsim.compare_odds)."""
+    from cfbsim import compare_odds
+    result = compare_odds.compare(compare_odds.load(NUMPY_REFERENCE, 1_000_000), compare_odds.load(counts_path))
+    print("\n".join("   " + line for line in result.summary().splitlines()))
+    return {"passed": result.passed, "max_abs_z": result.max_abs_z, "z_crit": result.z_crit,
+            "n_tests": len(result.tests), "summary": result.summary()}
+
+
+def run_cpp_suite(args, go, record, results, snap_name, info) -> None:
+    all_cores = info["cores_logical"]
+    if args.suite == "quick":
+        go("quick-1t", 2000, 2, threads=1)
+        go("quick-all", 20_000, 2, threads=all_cores)
+        return
+    steps = {int(x) for x in (args.steps or "1,2,3,4,5,6").split(",")}
+    if 1 in steps:
+        print("1. single thread (pinned)")
+        go("single-thread", 200_000, 5, threads=1)
+    if 2 in steps:
+        print(f"2. all cores ({all_cores} threads)")
+        go("all-cores", 1_000_000, 5, threads=all_cores)
+    if 3 in steps:
+        print("3. single 1M, all cores (odds + counts, statistical check)")
+        counts = results / f"counts_cpp_{snap_name}_1M.csv"
+        go("single", 1_000_000, 1, threads=all_cores,
+           odds_out=results / f"odds_cpp_{snap_name}_1M.csv", counts_out=counts)
+        if snap_name == NUMPY_REFERENCE.stem.split("_", 2)[2].rsplit("_", 1)[0] and NUMPY_REFERENCE.exists():
+            record["statistical_check"] = statistical_check(counts)
+    if 4 in steps:
+        print("4. thread scaling")
+        for t in CPP_THREAD_COUNTS:
+            go("thread-scaling", 100_000, 3, threads=t)
+    if 5 in steps:
+        print("5. size sweep (all cores)")
+        for sims, reps in ((1_000, 5), (10_000, 5), (100_000, 3)):
+            go("size-sweep", sims, reps, threads=all_cores)
+        for sims, reps in ((1_000, 5), (10_000, 5), (100_000, 3)):
+            go("cold-start", sims, reps, threads=all_cores, warmup=False)
+    if 6 in steps:
+        print("6. scheduling (all cores)")
+        for chunk in (16, 64, 256, 1024, 4096):
+            go("schedule", 200_000, 3, threads=all_cores, chunk=chunk)
+        go("schedule", 200_000, 3, threads=all_cores, chunk=256, schedule="static")
+        block = -(-200_000 // all_cores)  # one contiguous block per thread: the naive split
+        go("schedule", 200_000, 3, threads=all_cores, chunk=block, schedule="static")
 
 
 if __name__ == "__main__":

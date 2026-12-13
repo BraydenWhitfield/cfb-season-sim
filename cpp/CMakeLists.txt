@@ -47,6 +47,7 @@ add_library(cfbcore STATIC
   src/json.cpp
   src/league.cpp
   src/output.cpp
+  src/platform.cpp
   src/run.cpp
   src/season.cpp
   src/snapshot.cpp

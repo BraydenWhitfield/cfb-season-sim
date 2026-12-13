@@ -31,8 +31,7 @@ RunResult run_fast(const League& lg, const RunOptions& opt) {
 #pragma omp single
         result.threads_used = omp_get_num_threads();
 
-#pragma omp for schedule(dynamic, 1)
-        for (int c = 0; c < n_chunks; ++c) {
+        auto do_chunk = [&](int c) {
             const std::int64_t first = std::int64_t{c} * opt.chunk;
             const std::int64_t last = std::min(first + opt.chunk, opt.n_sims);
             for (std::int64_t s = first; s < last; ++s) {
@@ -48,6 +47,15 @@ RunResult run_fast(const League& lg, const RunOptions& opt) {
                     *dst = out.champion;
                 }
             }
+        };
+        if (opt.static_schedule) {
+            // static: chunk c goes to thread c % threads, decided up front.
+#pragma omp for schedule(static, 1)
+            for (int c = 0; c < n_chunks; ++c) do_chunk(c);
+        } else {
+            // dynamic: the next free thread takes the next chunk.
+#pragma omp for schedule(dynamic, 1)
+            for (int c = 0; c < n_chunks; ++c) do_chunk(c);
         }
 
 #pragma omp critical
