@@ -21,7 +21,7 @@ pytest
 python -m cfbsim.data.fetch --year 2024 --year 2025   # API calls only the first time (cached)
 python -m cfbsim.data.snapshot --year 2025 --ratings A # season files -> data/snapshots/
 python -m cfbsim.season --snapshot data/snapshots/2025_A_w00 --sims 100000  # odds table
-python bench/run_bench.py                                                  # benchmarks (~30 min, plugged in)
+python bench/run_bench.py [--impl cpp]                                     # benchmarks (~30-45 min, plugged in)
 python -m cfbsim.cpp build                                                 # C++ version -> build/cpp/cfbsim.exe
 build\cpp\cfbsim.exe --snapshot data\snapshots\2025_A_w00 --sims 1000000 --odds odds.csv --counts counts.csv  # all cores
 python -m cfbsim.compare_odds --ref bench\results\odds_numpy_2025_A_w00_1M.csv --ref-sims 1000000 --cand counts.csv
@@ -35,7 +35,7 @@ Ratings and hindsight-leakage notes: [docs/ratings.md](docs/ratings.md).
 Game model: [docs/game_model.md](docs/game_model.md). Season rules (tiebreakers, CFP): [docs/season_rules.md](docs/season_rules.md).
 NumPy baseline design and verification: [docs/numpy_baseline.md](docs/numpy_baseline.md).
 C++ simulator (toolchain, verification, Philox fast mode, OpenMP): [docs/cpp.md](docs/cpp.md).
-Benchmark results: [docs/benchmarks.md](docs/benchmarks.md) (NumPy baseline: 2,066 seasons/s).
+Benchmark results: [docs/benchmarks.md](docs/benchmarks.md) (NumPy baseline 2,066 seasons/s; C++ 3,716 single thread, 38,581 on 20 threads = 18.7x).
 
 ## Layout
 
