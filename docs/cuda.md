@@ -426,5 +426,82 @@ configuration).
 ranking's insertion sort is now about **66%** of it (`w.sor[a]` comparisons
 44%, the loop 18%, moves 4%), the conference standings' fractions about 15%.
 Keeping the sort keys next to the elements being moved (sorting `(SOR, team)`
-pairs instead of team ids that point into `sor[]`) is the obvious next memory
-change; it is outside the three planned rounds.
+pairs instead of team ids that point into `sor[]`) became round 2.
+
+### Round 2: committee-sort keys (instead of the planned divergence round)
+
+The plan's round 2 was warp divergence on the score branch, with a rule agreed
+before starting it: if memory was still the top stall reason after round 1,
+do the sort change instead. It was:
+
+| stall reason (round 1 build, real clocks) | cycles per issue | share |
+|---|---|---|
+| long scoreboard (waiting on L1TEX: local/global memory) | 3.03 | **32.7%** |
+| wait (fixed-latency dependencies) | 2.44 | 26.3% |
+| selected (issuing) | 1.00 | 10.8% |
+| branch resolving | 0.85 | 9.2% |
+
+and 41.6% of the long-scoreboard samples were the committee sort, 39.8% on a
+single line, `if (w.sor[a] != w.sor[b])`. Each comparison was a **dependent
+load chain**: load the team id `ranking[j]`, then use it to load `sor[team]`;
+the second load can't start until the first returns, about 4,600 times per
+season. Divergence (13.9 of 32 lanes active) is a real cost too, but it does
+not show up as a stall: it is what the skipped round would have measured
+(future work, below).
+
+**The change** (`season_gpu.cuh`): the ranking sorts `RankEntry {double key;
+int32 team;}` (16 bytes, aligned) instead of team ids. The key is SOR for rule
+`sor` and `-(losses)` for rule `losses` (fewer losses first; small integers are
+exact doubles), so one comparator serves both: higher key first, then rating,
+then the random tiebreak. Rating and tiebreak are still looked up through the
+team id, but only when two keys tie exactly. `insertion_sort` became a template
+over the element type. Identical orders: all exactness tests pass.
+
+**Result:**
+
+| | round 1 | round 2 | |
+|---|---|---|---|
+| local load sectors | 1.11 B | 0.72 B | **-35%** |
+| local store sectors | 183 M | 375 M | +105% (a move now copies 16 bytes, not 4) |
+| L1 hit rate | 48% | 57% | |
+| L1TEX stall cycles per issue | 2.85 | 2.83 | unchanged |
+| kernel duration, profiler, base / real clocks | 137.9 / 105.8 ms | 130.5 / 102.5 ms | -5.4% / -3.2% |
+| **throughput, real runs (1M seasons, 6 alternating pairs)** | **631,617** | **643,192** | **+1.8%** (B faster in all 6 pairs) |
+
+**Kept.** The dependent lookup is gone, but the sort is still the largest
+memory cost: the element moves (`a[j + 1] = a[j]`) are now 34% of all
+local-memory traffic and, with the loop condition and key comparison, about
+half of the long-scoreboard stalls. What remains is the insertion sort itself:
+O(n^2) moves through local memory, ~4,600 per season, each a local load and
+store. Memory is still the top stall reason (32.7%).
+
+## Future work (not done: outside the three rounds)
+
+**Warp divergence on the score branch** (the planned round 2, replaced by the
+sort keys). The evidence after round 2: 13.9 of 32 lanes active per executed
+instruction on average (43% efficiency), and "branch resolving" 9% of stall
+cycles. Sources, from the profiles and the code:
+
+- the Philox cache refill (`if (block != block_)` in `RegisterStream`), new
+  since round 1: threads need a new block at different times, so the warp runs
+  the 10 Philox rounds once per subset of threads;
+- the possession loop runs 11-15 times per thread, so the warp runs it until its
+  longest game finishes;
+- `home_last` sends threads down two paths (home first or away first);
+- overtime: 5% of games per thread, but at least one thread in about 81% of
+  warps.
+
+Candidate change: generate a game's 8 regulation blocks up front in lockstep
+(uniform, like the old `fill`) while keeping them in registers, and score all
+`poss_max` possessions for both teams with a `< n` mask, so every thread runs
+the same instructions. The shared `play_game_t` would need a GPU-specific
+variant (or a change that keeps the CPU's decisions identical).
+
+**The committee sort's algorithm.** Only the top of the ranking matters (the
+5 best-ranked champions and the next 7 teams, typically within the top ~30),
+but the whole FBS (136 teams) is sorted. A partial selection would remove most
+of the remaining local traffic. It would speed up the C++ version just as much,
+so it should be done in both implementations to keep the benchmark fair.
+
+**Smaller scratch counters** (the original round-1 idea): records as 8-bit
+values. About 3% of local traffic in the baseline; low priority.

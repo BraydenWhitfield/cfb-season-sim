@@ -1,0 +1,131 @@
+{
+  "report": "r2_sortkeys",
+  "metrics": {
+    "duration_ns": 130.503072,
+    "cycles": 232947855.0,
+    "warp_instructions": 7685446995.0,
+    "sm_throughput_pct": 43.845183,
+    "memory_throughput_pct": 22.14441,
+    "l1_hit_pct": 56.918072,
+    "l2_hit_pct": 92.95341,
+    "local_load_sectors": 719369399.0,
+    "local_store_sectors": 374628459.0,
+    "local_load_requests": 178011009.0,
+    "global_load_sectors": 154220306.0,
+    "l2_sectors_from_l1": 816644349.0,
+    "active_threads_per_warp": 13.85,
+    "warp_cycles_per_issue": 9.06178,
+    "stall_long_scoreboard": 2.828593,
+    "stall_lg_throttle": 0.043724,
+    "stall_short_scoreboard": 0.20297,
+    "stall_wait": 2.42293,
+    "stall_barrier": 0.024081,
+    "stall_math_pipe": 0.359735,
+    "stall_no_instruction": 0.376868,
+    "issue_active_pct": 41.918037,
+    "achieved_occupancy_pct": 31.654289,
+    "theoretical_occupancy_pct": 33.333333,
+    "registers_per_thread": 104.0,
+    "local_bytes_per_thread": 31104.0,
+    "block_size": 128.0,
+    "grid_size": 512.0
+  },
+  "hot_lines": [
+    {
+      "file": "game.hpp",
+      "line": 201,
+      "stall_samples": 522597,
+      "share_pct": 10.3,
+      "source": "else if (u < s.score) pts += 3;"
+    },
+    {
+      "file": "season_gpu.cuh",
+      "line": 144,
+      "stall_samples": 517702,
+      "share_pct": 10.2,
+      "source": "while (j >= 0 && less(x, a[j])) {  // strictly better only: equal keys keep their order"
+    },
+    {
+      "file": "philox.hpp",
+      "line": 44,
+      "stall_samples": 388423,
+      "share_pct": 7.7,
+      "source": "const std::uint64_t p0 = std::uint64_t{M0} * ctr[0];"
+    },
+    {
+      "file": "season_gpu.cuh",
+      "line": 84,
+      "stall_samples": 374556,
+      "share_pct": 7.4,
+      "source": "return k == 0 ? w0_ : (k == 1 ? w1_ : (k == 2 ? w2_ : w3_));"
+    },
+    {
+      "file": "season_gpu.cuh",
+      "line": 262,
+      "stall_samples": 374335,
+      "share_pct": 7.4,
+      "source": "if (x.key != y.key) return x.key > y.key;"
+    },
+    {
+      "file": "philox.hpp",
+      "line": 45,
+      "stall_samples": 350153,
+      "share_pct": 6.9,
+      "source": "const std::uint64_t p1 = std::uint64_t{M1} * ctr[2];"
+    },
+    {
+      "file": "game.hpp",
+      "line": 200,
+      "stall_samples": 311526,
+      "share_pct": 6.2,
+      "source": "if (u < s.td) pts += 7;"
+    },
+    {
+      "file": "season_gpu.cuh",
+      "line": 145,
+      "stall_samples": 295969,
+      "share_pct": 5.9,
+      "source": "a[j + 1] = a[j];"
+    },
+    {
+      "file": "game.hpp",
+      "line": 198,
+      "stall_samples": 295575,
+      "share_pct": 5.9,
+      "source": "for (std::int32_t i = 0; i < n; ++i) {"
+    },
+    {
+      "file": "season_gpu.cuh",
+      "line": 73,
+      "stall_samples": 184475,
+      "share_pct": 3.7,
+      "source": "if (block != block_) {"
+    }
+  ],
+  "ab": {
+    "sims": 1000000,
+    "repeats": 6,
+    "block": 128,
+    "a": "round1.exe",
+    "b": "sortkeys.exe",
+    "a_median": 631617.0629083269,
+    "b_median": 643192.0976243443,
+    "a_runs": [
+      630264.7590989433,
+      634716.4375752893,
+      633896.9818516562,
+      631875.197066077,
+      631358.9287505767,
+      630433.2311947441
+    ],
+    "b_runs": [
+      645775.1933854539,
+      645377.8458178128,
+      643378.2194726525,
+      642719.5366043558,
+      643005.9757760359,
+      641171.7542042433
+    ],
+    "b_vs_a_pct": 1.8326032331551279
+  }
+}
