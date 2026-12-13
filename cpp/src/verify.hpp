@@ -16,14 +16,34 @@
 //   char[8]  magic
 //   int32    n_games
 //   int32    home_pts[n], away_pts[n], ot_rounds[n]
+//
+// season draws ("CFBSDRW1"), season_ref.SeasonDraws for each season:
+//   char[8]  magic
+//   int32    n_seasons, n_games (counted), n_conf, n_playoff (11), n_teams, K (DrawLayout size)
+//   then per season, float64:
+//            games[n_games][K], ccg[n_conf][K], playoff[11][K], tiebreak[n_teams]
+//
+// season results ("CFBSRES1"):
+//   char[8]  magic
+//   int32    n_seasons, n_teams, n_conf, field size (12)
+//   then per season, int32:
+//            reg_wins[n_teams], finalists[n_conf][2], champions[n_conf], seeds[12], champion
+//   then the tallies over all seasons (Counts), int64:
+//            n_sims, wins_sum[n_teams], made_ccg[], conf_champ[], cfp[], bye[], title[]
 #pragma once
 
 #include <filesystem>
+#include <string_view>
 
 namespace cfb {
 
 // Reads game cases from `in`, simulates each game, writes results to `out`.
 // Throws std::runtime_error on a malformed file or a draw outside [0, 1).
 void verify_games(const std::filesystem::path& in, const std::filesystem::path& out);
+
+// Reads season draws, simulates each season of the snapshot's league with the
+// given committee rule, writes per-season outcomes and tallies to `out`.
+void verify_seasons(const std::filesystem::path& snapshot_dir, const std::filesystem::path& draws,
+                    std::string_view rule, const std::filesystem::path& out);
 
 }  // namespace cfb

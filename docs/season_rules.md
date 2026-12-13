@@ -1,7 +1,8 @@
 # Season rules (simplified, documented)
 
 These are the rules every implementation (Python reference, NumPy, C++, CUDA)
-must follow exactly. Reference code: `src/cfbsim/season_ref.py`.
+must follow exactly. Reference code: `src/cfbsim/season_ref.py`. C++ version:
+`cpp/src/season.cpp` ([cpp.md](cpp.md#season-pipeline-and-verification-mode)).
 
 ## 1. Which games count
 

@@ -10,6 +10,9 @@
 #include <vector>
 
 #include "game.hpp"
+#include "league.hpp"
+#include "season.hpp"
+#include "snapshot.hpp"
 
 namespace cfb {
 
@@ -57,6 +60,15 @@ std::vector<char> read_bytes(const std::filesystem::path& path) {
 template <class T>
 void put(std::ofstream& f, const T* data, std::size_t n) {
     f.write(reinterpret_cast<const char*>(data), static_cast<std::streamsize>(n * sizeof(T)));
+}
+
+void check_draws(const std::vector<double>& d, std::int32_t season) {
+    for (std::size_t i = 0; i < d.size(); ++i) {
+        if (!(d[i] >= 0.0 && d[i] < 1.0)) {
+            throw std::runtime_error("season " + std::to_string(season) + ": draw " + std::to_string(i) +
+                                     " is outside [0, 1)");
+        }
+    }
 }
 
 }  // namespace
@@ -119,6 +131,72 @@ void verify_games(const std::filesystem::path& in_path, const std::filesystem::p
     put(f, home_pts.data(), n);
     put(f, away_pts.data(), n);
     put(f, ot_rounds.data(), n);
+    if (!f) throw std::runtime_error("error writing " + out_path.string());
+}
+
+void verify_seasons(const std::filesystem::path& snapshot_dir, const std::filesystem::path& draws_path,
+                    std::string_view rule_name, const std::filesystem::path& out_path) {
+    const Rule rule = parse_rule(rule_name);
+    const League lg = League::from_snapshot(load_snapshot(snapshot_dir));
+    const std::int32_t k = DrawLayout(lg.params).size();
+
+    // The draws file can be large, so it is read one season at a time.
+    std::ifstream in(draws_path, std::ios::binary);
+    if (!in) throw std::runtime_error("cannot open " + draws_path.string());
+    auto read = [&](void* dst, std::size_t n) {
+        in.read(static_cast<char*>(dst), static_cast<std::streamsize>(n));
+        if (static_cast<std::size_t>(in.gcount()) != n) throw std::runtime_error("season draws file is truncated");
+    };
+    char magic[8];
+    read(magic, 8);
+    if (std::memcmp(magic, "CFBSDRW1", 8) != 0) throw std::runtime_error("not a season draws file (bad magic)");
+    std::int32_t dims[6];
+    read(dims, sizeof dims);
+    const std::int32_t n_seasons = dims[0];
+    const std::int32_t want[5] = {lg.n_games, lg.n_conf, kPlayoffGames, lg.n_teams, k};
+    for (int i = 0; i < 5; ++i) {
+        if (dims[i + 1] != want[i]) {
+            throw std::runtime_error("season draws file does not fit this snapshot (dimension " + std::to_string(i + 1) +
+                                     ": file " + std::to_string(dims[i + 1]) + ", league " + std::to_string(want[i]) +
+                                     ")");
+        }
+    }
+    if (n_seasons < 0) throw std::runtime_error("season draws file has a negative season count");
+
+    const std::size_t n_game_draws = static_cast<std::size_t>(lg.n_games) * k;
+    const std::size_t n_ccg_draws = static_cast<std::size_t>(lg.n_conf) * k;
+    const std::size_t n_po_draws = static_cast<std::size_t>(kPlayoffGames) * k;
+    std::vector<double> d(n_game_draws + n_ccg_draws + n_po_draws + lg.n_teams);
+
+    std::ofstream f(out_path, std::ios::binary);
+    if (!f) throw std::runtime_error("cannot write " + out_path.string());
+    f.write("CFBSRES1", 8);
+    const std::int32_t header[4] = {n_seasons, lg.n_teams, lg.n_conf, kFieldSize};
+    put(f, header, 4);
+
+    SeasonWork work(lg);
+    SeasonOutcome out(lg);
+    Counts counts(lg.n_teams);
+    for (std::int32_t s = 0; s < n_seasons; ++s) {
+        read(d.data(), d.size() * sizeof(double));
+        check_draws(d, s);
+        const ExactSeasonDraws draws{d.data(), d.data() + n_game_draws, d.data() + n_game_draws + n_ccg_draws,
+                                     d.data() + n_game_draws + n_ccg_draws + n_po_draws, k, &lg.params};
+        simulate_season(lg, draws, rule, work, out);
+        counts.add(out);
+        put(f, out.reg_wins.data(), out.reg_wins.size());
+        put(f, out.finalists.data(), out.finalists.size());
+        put(f, out.champions.data(), out.champions.size());
+        put(f, out.seeds.data(), out.seeds.size());
+        put(f, &out.champion, 1);
+    }
+    if (in.peek() != std::char_traits<char>::eof()) throw std::runtime_error("season draws file has extra bytes");
+
+    put(f, &counts.n_sims, 1);
+    for (const auto* v : {&counts.wins_sum, &counts.made_ccg, &counts.conf_champ, &counts.cfp, &counts.bye,
+                          &counts.title}) {
+        put(f, v->data(), v->size());
+    }
     if (!f) throw std::runtime_error("error writing " + out_path.string());
 }
 
