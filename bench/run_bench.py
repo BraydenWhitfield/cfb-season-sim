@@ -235,7 +235,9 @@ def machine_info() -> dict:
         "plugged_in": None if battery is None else bool(battery.power_plugged),
         "power_plan": plan.split("(")[-1].rstrip(")") if plan and "(" in plan else plan,
         "commit": _cmd(["git", "rev-parse", "--short", "HEAD"]),
-        "dirty": bool(_cmd(["git", "status", "--porcelain", "--untracked-files=no"])),
+        # bench/results is excluded: an earlier run in the same session appends to benchmarks.csv
+        "dirty": bool(_cmd(["git", "status", "--porcelain", "--untracked-files=no", "--", ".",
+                            ":(exclude)bench/results"])),
     }
 
 
