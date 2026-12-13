@@ -50,17 +50,21 @@ reports its compiler and flags (`--build-info`) so benchmarks can record them.
 cpp/
   CMakeLists.txt
   src/
-    main.cpp        command line: --snapshot, --dump-snapshot, --build-info,
-                    --game-params, --verify-games, --dump-league, --verify-seasons
+    main.cpp        command line (all modes; see the comment at the top)
     snapshot.hpp/.cpp   Snapshot (struct of arrays) and load_snapshot()
     game.hpp/.cpp   game model: GameParams, DrawLayout, prepare_matchup, play_game
     league.hpp/.cpp League: per-snapshot tables (counted games, members, SOR benchmark)
     season.hpp/.cpp simulate_season (template over the draw source), Counts
     verify.hpp/.cpp verification mode: games or whole seasons from Python's draws
+    philox.hpp      Philox4x32-10 counter-based generator, per-season streams
+    run.hpp/.cpp    fast mode: OpenMP over seasons, per-thread tallies
+    output.hpp/.cpp odds CSV (Python's format), raw counts CSV, season outcomes
     csv.hpp/.cpp    CSV reader (header row, RFC 4180 quoting, \n or \r\n)
     json.hpp/.cpp   JSON reader for meta.json
     build_info.hpp.in   compiler/flags, filled in by CMake
-src/cfbsim/cpp.py   find MSVC, build, run; write/read verification files
+src/cfbsim/cpp.py   find MSVC, build, run; write/read verification files; run_sims()
+src/cfbsim/philox.py         the same Philox streams in NumPy (independent check)
+src/cfbsim/compare_odds.py   statistical comparison of two odds/counts files
 ```
 
 Everything except `main.cpp` is in the static library `cfbcore`, so later test
@@ -241,3 +245,160 @@ caught:
 | quarterfinal pairings wrong | 9 tests |
 | first round at a neutral site | 9 tests |
 | static C runtime (`erf` off by 1 ulp) | only the league-table test: no sampled season flipped |
+
+## Fast mode and OpenMP
+
+```powershell
+build\cpp\cfbsim.exe --snapshot data\snapshots\2025_A_w00 --sims 1000000 --threads 20 `
+    --odds odds.csv --counts counts.csv --timing timing.json
+python -m cfbsim.compare_odds --ref bench\results\odds_numpy_2025_A_w00_1M.csv `
+    --ref-sims 1000000 --cand counts.csv
+```
+
+Options: `--seed` (default 1), `--rule sor|losses`, `--threads` (default: all
+20 logical processors), `--chunk` (seasons per work item, default 256),
+`--home-field` (override, for power checks), `--season-out` (every season's
+outcome, for tests). `--odds` writes the same table as Python's `season.py`
+(byte-identical for the same tallies); `--counts` writes raw tallies including
+`wins_sq_sum` for the statistics.
+
+### Random numbers: Philox4x32-10
+
+A normal generator (NumPy's PCG64, Mersenne Twister) is a sequence: number
+1001 can only be computed after number 1000, so threads would need either a
+shared generator (a bottleneck, and the order threads take numbers would
+change the results) or separately seeded generators (results depend on how
+seasons are split). **Philox is counter-based**: it is a keyed scrambling
+function, `output = philox(counter, key)`, so any number can be computed
+directly from its position.
+
+- Season `s` uses stream `(seed, s)`: key = seed, counter = (block, s), where
+  block = n / 4 (each call gives 4 x 32 bits). Number `n` of a season sits at
+  the same place as Python's `SeasonDraws`: game slot j (regular games, then
+  one per conference, then the 11 playoff games) owns numbers `j*73 ..
+  j*73+72` in `DrawLayout` order, then one tiebreak number per team.
+- A season's result therefore depends only on `(seed, s)`, never on which
+  thread ran it or when.
+- The layout copies cuRAND's `curand_init(seed, subsequence = s, offset = 0)`,
+  so the CUDA version can produce the same numbers (to be confirmed in Phase 3).
+- Verified against the Random123 known-answer vectors, and against an
+  independent NumPy implementation (`cfbsim.philox`) for seeds and seasons
+  above 2^32.
+- A game generates its 32 regulation numbers in one pass (9 Philox calls);
+  overtime numbers, needed in ~5% of games, are generated only if tied. Reading
+  the numbers one at a time through a one-block cache was 56% slower
+  (2,270 vs 3,544 seasons/s, one thread): a game reads position 0, then 31,
+  then 1-30, which kept evicting blocks it still needed.
+
+### Integer thresholds
+
+Each probability `p` (TD, TD+FG, ...) becomes the integer `T = ceil(p * 2^32)`
+once per matchup (`to_thresholds`; regular-season matchups are precomputed in
+the League), and a 32-bit random number `u` scores if `u < T`. For integers,
+`u < ceil(x)` exactly when `u < x`, and `p * 2^32` is exact in floating point,
+so
+
+    u < ceil(p * 2^32)   <=>   u * 2^-32 < p        (exactly, no rounding)
+
+The possession count `floor(u * 5 / 2^32)` and "who has the ball last"
+`u < 2^31` are exact for the same reason. So fast mode makes **exactly** the
+decisions the double-precision model would make on the numbers `u * 2^-32`.
+That turns into a strong test: `cfbsim.philox.fast_season_draws` builds a
+`SeasonDraws` from the same Philox numbers, and `season_ref.simulate_season`
+must reproduce every C++ fast-mode season (`tests/test_cpp_fast.py`). Integer
+compares also avoid any float-rounding difference between the CPU and the GPU
+in Phase 3. (`ceil`, not `floor`: `floor` would differ when `u` lands exactly
+on `p * 2^32`, a 2^-32 chance per comparison that no sampled test would catch,
+which is why the identity above is the specification.)
+
+The game code is one template, `play_game_t`, used with `double` draws and
+probabilities (verification mode) and with `uint32` draws and `uint64`
+thresholds (fast mode).
+
+### OpenMP: the concepts
+
+- **Threads.** One process, several threads of execution sharing the same
+  memory. The i7-13800H has 6 P-cores (2 threads each) and 8 E-cores: 20
+  logical processors.
+- **Parallel region.** `#pragma omp parallel` starts a team of threads; each
+  runs the block. Variables declared inside the block are private to each
+  thread; variables outside are shared.
+- **Work sharing.** `#pragma omp for schedule(dynamic, 1)` splits a loop's
+  iterations among the team. Here an iteration is a chunk of 256 seasons.
+  `dynamic`: a thread that finishes takes the next chunk, so fast P-cores do
+  more chunks than slow E-cores. A `static` split would give every thread the
+  same number and leave the P-cores idle at the end. (MSVC implements OpenMP
+  2.0, which needs a signed `int` loop counter: hence a loop over chunks.)
+- **Race condition.** Two threads updating the same memory without
+  coordination: `counts[t] += 1` is load, add, store, and two threads can both
+  load the old value, so one increment is lost. As a mutation test, the threads
+  were made to share one tally: the 2,000-season run reported 23,887 CFP spots
+  instead of 24,000, and the totals changed with the thread count.
+- **How races are avoided here.** The League is shared but read-only. Each
+  thread creates its own `SeasonWork` (scratch buffers), `SeasonOutcome` and
+  `Counts` inside the parallel region. When a thread's loop is done, its
+  `Counts` is added to the total inside `#pragma omp critical` (one thread at a
+  time). The tallies are integers, so the sum is the same in any order: **the
+  results are identical for any thread count or chunk size** (tested with
+  1, 2, 7 and 20 threads, chunks of 1, 17 and 256).
+- **Per-thread random generators.** Not needed as such: the generator has no
+  state to share, and each season makes its own `PhiloxStream`.
+
+### Statistical comparison with the NumPy reference
+
+Different generators cannot give identical numbers, so C++ fast mode is
+compared statistically with the committed 1M-season NumPy run
+(`bench/results/odds_numpy_2025_A_w00_1M.csv`), using `cfbsim.compare_odds`:
+
+- For each FBS team and quantity (P(title game), P(conference title),
+  P(CFP), P(bye), P(national title)), a two-proportion z-test; for mean wins,
+  a z-test using the variance of each team's wins from the C++ counts.
+- Pass if every |z| is below the Bonferroni cutoff for a family-wise false
+  alarm rate of 1% (4.36 for 764 tests). Cells where neither run ever saw the
+  event are skipped (52).
+- **Power check:** the same comparison must fail for a slightly wrong model,
+  home field 3.5 instead of 4.02 points.
+
+| C++ run (2025_A_w00, sor, 20 threads) | max \|z\| | z mean / SD | \|z\| > 1.96 | result |
+|---|---|---|---|---|
+| 1M seasons, seed 7 | 3.10 | -0.01 / 0.96 | 3.3% | **pass** |
+| 1M seasons, seed 7, home field 3.5 | 39.5 | +0.30 / 4.50 | 40.4% | **fail** (as it should) |
+
+The tests repeat both at 200,000 seasons.
+
+### Tests (`tests/test_cpp_fast.py`)
+
+- Philox known-answer vectors (C++ and NumPy), and identical streams;
+- the integer-threshold identity at the boundary;
+- **exact**: every season and the tallies equal `season_ref.simulate_season`
+  on the same Philox numbers: 2025 preseason (30 seasons x both rules), a
+  home-field override, and two synthetic tie-heavy leagues (120 seasons x both
+  rules), all run on 4 threads with 3-season chunks;
+- identical results for 1/2/7/20 threads and chunk sizes 1/17/256; different
+  seeds give different results; tallies add up (12 CFP spots, 4 byes, 9
+  champions per season);
+- the odds CSV is byte-identical to Python's writer for the same tallies;
+- statistical match with the NumPy reference at 200k seasons, and the power
+  check fails;
+- bad arguments are rejected.
+
+**Mutation checks**, all caught:
+
+| change | caught by |
+|---|---|
+| Philox without the key schedule | known answers, streams, exact tests |
+| season mixed into the key instead of the counter | streams, exact tests |
+| possession count `u % 5` instead of `floor(u * 5 / 2^32)` | exact tests |
+| tiebreak numbers read one slot late | exact test on the tie-heavy league only |
+| overtime numbers shifted by one | exact tests |
+| race: threads share one tally | thread-invariance, tallies, exact tests |
+| race: threads share scratch buffers | 7 tests |
+
+### Speed (rough, not the benchmark)
+
+On the 2025 preseason snapshot: about 3,500 seasons/s on one thread and
+37,000-39,000 seasons/s on 20 threads (1M seasons in ~27 s), against 2,066
+for the NumPy baseline. The 878 regular-season games are about 95% of a
+season's time (a season with every game already played runs at 41,000/s on one
+thread). Proper benchmarks (pinned single thread, thread scaling, size sweep,
+median of repeats) are the next PR.

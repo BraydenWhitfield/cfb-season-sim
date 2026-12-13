@@ -10,9 +10,11 @@ namespace cfb {
 
 double phi(double x) { return 0.5 * (1.0 + std::erf(x / std::sqrt(2.0))); }
 
-League League::from_snapshot(const Snapshot& snap) {
+League League::from_snapshot(const Snapshot& snap) { return from_snapshot(snap, GameParams::from_meta(snap.meta)); }
+
+League League::from_snapshot(const Snapshot& snap, const GameParams& params) {
     League lg;
-    lg.params = GameParams::from_meta(snap.meta);
+    lg.params = params;
     lg.n_teams = static_cast<std::int32_t>(snap.n_teams());
     lg.n_fbs = static_cast<std::int32_t>(snap.n_fbs());
     lg.n_conf = static_cast<std::int32_t>(snap.n_conf());
@@ -77,6 +79,7 @@ League League::from_snapshot(const Snapshot& snap) {
                                                   snap.game_neutral[g] != 0, lg.params));
     }
     lg.n_games = static_cast<std::int32_t>(lg.game_home.size());
+    for (const Matchup& m : lg.game_matchup) lg.game_thresholds.push_back(to_thresholds(m));
 
     // SOR benchmark: the 12th-best FBS rating (season_ref.League.from_snapshot).
     std::vector<double> ranked(lg.team_rating.begin(), lg.team_rating.begin() + lg.n_fbs);

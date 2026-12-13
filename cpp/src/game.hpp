@@ -12,6 +12,7 @@
 // doubles, and therefore the scores, are bit-identical.
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 
 #include "snapshot.hpp"
@@ -71,20 +72,35 @@ struct DrawLayout {
 };
 
 // One team's chances in one matchup, stored as cumulative thresholds for a
-// uniform draw u in [0, 1):  u < td -> touchdown;  td <= u < score -> field goal.
-struct SideProbs {
-    double td;          // regulation possession: P(TD)
-    double score;       //   P(TD) + P(FG)
-    double late_score;  // final possession when trailing by exactly 3: P(TD) + raised P(FG)
-    double ot_td;       // overtime possession (rounds 1-2)
-    double ot_score;
-    double two_pt;      // two-point try (round 3 on)
+// draw u:  u < td -> touchdown;  td <= u < score -> field goal.
+//
+// Two forms of the same numbers (template parameter T):
+//   double         probabilities, compared with uniform draws in [0, 1)
+//                  (verification mode, Python's exact draws)
+//   std::uint64_t  integer thresholds T = ceil(p * 2^32), compared with
+//                  32-bit random integers (fast mode, Philox). For a 32-bit u,
+//                  u < ceil(p * 2^32)  <=>  u * 2^-32 < p  exactly, so both
+//                  forms make the same decisions for the same random bits.
+//                  64-bit because p = 1 gives 2^32.
+template <class T>
+struct SideT {
+    T td;          // regulation possession: P(TD)
+    T score;       //   P(TD) + P(FG)
+    T late_score;  // final possession when trailing by exactly 3: P(TD) + raised P(FG)
+    T ot_td;       // overtime possession (rounds 1-2)
+    T ot_score;
+    T two_pt;      // two-point try (round 3 on)
 };
 
-struct Matchup {
-    SideProbs home;
-    SideProbs away;
+template <class T>
+struct MatchupT {
+    SideT<T> home;
+    SideT<T> away;
 };
+
+using SideProbs = SideT<double>;
+using Matchup = MatchupT<double>;
+using MatchupThresholds = MatchupT<std::uint64_t>;
 
 struct GameResult {
     std::int32_t home_pts;
@@ -94,8 +110,89 @@ struct GameResult {
 
 Matchup prepare_matchup(const Team& home, const Team& away, bool neutral, const GameParams& p);
 
-// `draws` points at DrawLayout(p).size() uniforms in [0, 1).
-GameResult play_game(const Matchup& m, const double* draws, const GameParams& p);
+// Integer threshold for a 32-bit draw (exact: multiplying by 2^32 is exact in
+// floating point, and p is in [0, 1]).
+inline std::uint64_t threshold(double p) { return static_cast<std::uint64_t>(std::ceil(p * 4294967296.0)); }
+MatchupThresholds to_thresholds(const Matchup& m);
+
+namespace detail {
+// Possession count index floor(u * span), and "u < 0.5", for both draw forms.
+// For a 32-bit u these equal the double versions applied to u * 2^-32.
+inline std::int32_t span_index(double u, std::int32_t span) { return static_cast<std::int32_t>(u * span); }
+inline std::int32_t span_index(std::uint32_t u, std::int32_t span) {
+    return static_cast<std::int32_t>((std::uint64_t{u} * static_cast<std::uint64_t>(span)) >> 32);
+}
+inline bool low_half(double u) { return u < 0.5; }
+inline bool low_half(std::uint32_t u) { return u < 0x80000000u; }
+
+template <class T, class U>
+std::int32_t score_possessions(const SideT<T>& s, std::int32_t first, std::int32_t n, U&& draw) {
+    std::int32_t pts = 0;
+    for (std::int32_t i = 0; i < n; ++i) {
+        const auto u = draw(first + i);
+        if (u < s.td) pts += 7;
+        else if (u < s.score) pts += 3;
+    }
+    return pts;
+}
+}  // namespace detail
+
+// Plays one game (game.simulate_game). draw(k) returns draw number k of this
+// game's list (DrawLayout positions): a double in [0, 1) or a uint32,
+// matching T. Only the numbers the game needs are requested.
+template <class T, class DrawFn>
+GameResult play_game_t(const MatchupT<T>& m, DrawFn&& draw, const GameParams& p) {
+    const DrawLayout L(p);
+
+    // Regulation: the same number of possessions for both teams
+    // (game.possession_count: poss_min + floor(u * 5) with the defaults).
+    const std::int32_t n = p.poss_min + detail::span_index(draw(L.n()), p.poss_max - p.poss_min + 1);
+    const bool home_last = detail::low_half(draw(L.last()));
+
+    // Every possession except the final one, then the final one, which can
+    // depend on the score. Trailing by exactly 3, the team plays for the tying
+    // field goal (game.final_possession).
+    auto final_possession = [&](const SideT<T>& s, std::int32_t pos, std::int32_t deficit) -> std::int32_t {
+        const auto u = draw(pos);
+        const T score = deficit == 3 ? s.late_score : s.score;
+        return u < s.td ? 7 : (u < score ? 3 : 0);
+    };
+    std::int32_t home_pts, away_pts;
+    if (home_last) {
+        away_pts = detail::score_possessions(m.away, L.away(), n, draw);
+        home_pts = detail::score_possessions(m.home, L.home(), n - 1, draw);
+        home_pts += final_possession(m.home, L.home() + n - 1, away_pts - home_pts);
+    } else {
+        home_pts = detail::score_possessions(m.home, L.home(), n, draw);
+        away_pts = detail::score_possessions(m.away, L.away(), n - 1, draw);
+        away_pts += final_possession(m.away, L.away() + n - 1, home_pts - away_pts);
+    }
+
+    // Overtime: rounds 1-2 are possessions, then two-point tries.
+    std::int32_t rounds = 0;
+    while (home_pts == away_pts && rounds < p.max_ot_rounds) {
+        const auto u_h = draw(L.ot() + 2 * rounds);
+        const auto u_a = draw(L.ot() + 2 * rounds + 1);
+        ++rounds;
+        if (rounds <= 2) {
+            home_pts += u_h < m.home.ot_td ? 7 : (u_h < m.home.ot_score ? 3 : 0);
+            away_pts += u_a < m.away.ot_td ? 7 : (u_a < m.away.ot_score ? 3 : 0);
+        } else {
+            home_pts += u_h < m.home.two_pt ? 2 : 0;
+            away_pts += u_a < m.away.two_pt ? 2 : 0;
+        }
+    }
+    if (home_pts == away_pts) {  // still tied after max_ot_rounds: coin flip
+        if (detail::low_half(draw(L.coin()))) home_pts += 2;
+        else away_pts += 2;
+    }
+    return {home_pts, away_pts, rounds};
+}
+
+// Verification mode: `draws` points at DrawLayout(p).size() uniforms in [0, 1).
+inline GameResult play_game(const Matchup& m, const double* draws, const GameParams& p) {
+    return play_game_t(m, [draws](std::int32_t k) { return draws[k]; }, p);
+}
 
 inline GameResult simulate_game(const Team& home, const Team& away, bool neutral, const GameParams& p,
                                 const double* draws) {

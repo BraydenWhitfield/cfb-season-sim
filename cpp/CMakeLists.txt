@@ -4,6 +4,10 @@
 cmake_minimum_required(VERSION 3.24)
 project(cfbsim LANGUAGES CXX)
 
+# OpenMP: MSVC's /openmp (OpenMP 2.0: parallel regions, parallel for with
+# schedule(dynamic), critical sections), runtime in vcomp140.dll.
+find_package(OpenMP REQUIRED)
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -32,7 +36,7 @@ add_compile_options(${CFBSIM_OPTIONS})
 # Compiler and flags are baked into the program so benchmarks can record them.
 string(TOUPPER "${CMAKE_BUILD_TYPE}" _bt)
 list(JOIN CFBSIM_OPTIONS " " _opts)
-set(CFBSIM_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${_bt}} ${_opts}")
+set(CFBSIM_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${_bt}} ${_opts} ${OpenMP_CXX_FLAGS}")
 string(STRIP "${CFBSIM_CXX_FLAGS}" CFBSIM_CXX_FLAGS)
 configure_file(src/build_info.hpp.in ${CMAKE_BINARY_DIR}/generated/build_info.hpp @ONLY)
 
@@ -42,11 +46,14 @@ add_library(cfbcore STATIC
   src/game.cpp
   src/json.cpp
   src/league.cpp
+  src/output.cpp
+  src/run.cpp
   src/season.cpp
   src/snapshot.cpp
   src/verify.cpp
 )
 target_include_directories(cfbcore PUBLIC src ${CMAKE_BINARY_DIR}/generated)
+target_link_libraries(cfbcore PUBLIC OpenMP::OpenMP_CXX)
 
 add_executable(cfbsim src/main.cpp)
 target_link_libraries(cfbsim PRIVATE cfbcore)

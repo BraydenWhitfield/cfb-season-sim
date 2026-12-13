@@ -180,8 +180,8 @@ void verify_seasons(const std::filesystem::path& snapshot_dir, const std::filesy
     for (std::int32_t s = 0; s < n_seasons; ++s) {
         read(d.data(), d.size() * sizeof(double));
         check_draws(d, s);
-        const ExactSeasonDraws draws{d.data(), d.data() + n_game_draws, d.data() + n_game_draws + n_ccg_draws,
-                                     d.data() + n_game_draws + n_ccg_draws + n_po_draws, k, &lg.params};
+        ExactSeasonDraws draws{d.data(), d.data() + n_game_draws, d.data() + n_game_draws + n_ccg_draws,
+                               d.data() + n_game_draws + n_ccg_draws + n_po_draws, k, &lg};
         simulate_season(lg, draws, rule, work, out);
         counts.add(out);
         put(f, out.reg_wins.data(), out.reg_wins.size());
