@@ -22,8 +22,9 @@ One million seasons take 1.2 s on the GPU, 26 s with C++ and about 8 minutes wit
 | **CUDA, end-to-end** | **863,911** | **418x** |
 
 Medians of repeated 1M-season runs, laptop plugged in (i7-13800H, RTX 4050
-Laptop 6 GB). CUDA "end-to-end" includes GPU setup, every kernel launch and
-the result download. Speedups divide by each CPU version's best measured
+Laptop 6 GB). CUDA end-to-end includes GPU memory allocation and league
+upload, every kernel launch and the result download; it excludes the snapshot
+load and CUDA context creation (cold start, reported separately). Speedups divide by each CPU version's best measured
 median, the conservative choice. Details: [docs/benchmarks.md](docs/benchmarks.md).
 
 ## How the simulator works
