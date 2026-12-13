@@ -128,6 +128,8 @@ def test_counts_add_up_and_timing(cfbsim_cuda_exe, tmp_path):
     assert 0 < t["kernel_seconds"] <= t["sim_seconds"]
     assert t["registers_per_thread"] > 0 and t["local_bytes_per_thread"] > 0 and 0 < t["theoretical_occupancy"] <= 1
     assert t["device"]["warp_size"] == 32 and "--fmad=false" in t["cuda_flags"]
+    # Round 3: the kernel is capped at 64 registers, so 8 blocks of 128 fit on an SM.
+    assert t["registers_per_thread"] <= 64 and t["theoretical_occupancy"] >= 0.66
 
 
 def test_odds_csv_is_byte_identical_to_python_writer(cfbsim_cuda_exe, tmp_path):

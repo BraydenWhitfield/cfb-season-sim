@@ -23,7 +23,7 @@
 //       --seed S          Philox seed (default 1)
 //       --rule R          sor (default) or losses
 //       --block B         threads (= seasons) per block, a multiple of 32 (default 128)
-//       --batch K         seasons per kernel launch (default 65536; Windows stops kernels
+//       --batch K         seasons per kernel launch (default 262144; Windows stops kernels
 //                         that run longer than ~2 s)
 //       --home-field X    override the snapshot's home-field points (power checks)
 //       --warmup W        untimed warm-up seasons first (seed + 1)
@@ -157,7 +157,7 @@ private:
 };
 
 struct FastArgs {
-    std::string snapshot, sims, seed = "1", rule = "sor", batch = "65536", home_field, warmup = "0";
+    std::string snapshot, sims, seed = "1", rule = "sor", batch = "262144", home_field, warmup = "0";
     std::string odds, counts, season_out, timing;
 };
 
