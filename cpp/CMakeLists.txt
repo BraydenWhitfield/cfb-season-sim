@@ -97,6 +97,8 @@ if(CMAKE_CUDA_COMPILER)
     cuda/hello.cu
     cuda/philox_gpu.cu
     cuda/verify_games_gpu.cu
+    cuda/league_gpu.cu
+    cuda/run_gpu.cu
   )
   target_include_directories(cfbsim_cuda PRIVATE cuda ${CMAKE_BINARY_DIR}/generated)
   # cfbcore: snapshot loader, League, file readers/writers (host code), and the

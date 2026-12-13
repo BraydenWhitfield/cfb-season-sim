@@ -68,13 +68,15 @@ def test_integer_threshold_is_exact():
 # ---------------------------------------------------------------- 2. exact vs Python
 
 def assert_fast_matches_reference(snapshot, n, seed, tmp_path, rules=("sor", "losses"), home_field=None,
-                                  threads=4):
+                                  threads=4, impl="cpp", **kwargs):
     snap = load_snapshot(snapshot)
     params = GameParams.from_meta(snap.meta, **({"home_field": home_field} if home_field is not None else {}))
     lg = League.from_snapshot(snap, params)
     for rule in rules:
-        got = cpp.run_sims(snapshot, n, tmp_path, seed=seed, rule=rule, threads=threads, chunk=3,
-                           home_field=home_field, season_out=True)["seasons"]
+        if impl == "cpp":
+            kwargs = {"threads": threads, "chunk": 3, **kwargs}
+        got = cpp.run_sims(snapshot, n, tmp_path, seed=seed, rule=rule, home_field=home_field, season_out=True,
+                           impl=impl, **kwargs)["seasons"]
         counts = Counts.zeros(lg.n_teams)
         for s in range(n):
             want = simulate_season(lg, philox.fast_season_draws(lg, seed, s), rule)
