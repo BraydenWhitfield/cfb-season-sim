@@ -30,6 +30,8 @@ struct RunOptions {
     int threads = 0;            // 0: OpenMP's default (all logical processors)
     std::int32_t chunk = 256;   // seasons per work item
     bool keep_outcomes = false; // also return every season's outcome (small runs, for tests)
+    bool static_schedule = false;  // schedule(static) instead of dynamic: for the benchmark
+                                   // comparison only (results are identical either way)
 };
 
 struct RunResult {

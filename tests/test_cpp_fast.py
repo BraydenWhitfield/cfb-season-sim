@@ -113,6 +113,20 @@ def test_identical_for_any_thread_count_and_chunk(cfbsim_exe, tmp_path):
             np.testing.assert_array_equal(r["seasons"][f], runs[0]["seasons"][f], err_msg=f)
 
 
+def test_schedule_warmup_and_pinning_do_not_change_results(cfbsim_exe, tmp_path):
+    base = cpp.run_sims(SNAP, 1000, tmp_path / "a", seed=48, threads=4)["counts"]
+    for i, extra in enumerate((["--schedule", "static"], ["--warmup", "300"], ["--pin", "0", "--threads", "1"],
+                               ["--schedule", "static", "--chunk", "250"])):
+        out = tmp_path / f"counts_{i}.csv"
+        args = ["--snapshot", str(SNAP), "--sims", "1000", "--seed", "48", "--threads", "4", *extra,
+                "--counts", str(out)]
+        r = cpp.run(args)
+        assert r.returncode == 0, (extra, r.stderr)
+        got = cpp.read_counts_csv(out)
+        for f in ("wins_sum", "wins_sq_sum") + cpp.COUNT_FIELDS[1:]:
+            np.testing.assert_array_equal(got[f], base[f], err_msg=f"{extra} {f}")
+
+
 def test_seed_changes_results(cfbsim_exe, tmp_path):
     a = cpp.run_sims(SNAP, 500, tmp_path, seed=1)["counts"]
     b = cpp.run_sims(SNAP, 500, tmp_path, seed=2)["counts"]
@@ -175,7 +189,8 @@ def test_compare_tool_basics(tmp_path):
 
 def test_bad_fast_mode_arguments(cfbsim_exe):
     for args in (["--sims", "0"], ["--sims", "10", "--threads", "-1"], ["--sims", "10", "--chunk", "0"],
-                 ["--sims", "ten"], ["--sims", "10", "--rule", "coinflip"]):
+                 ["--sims", "ten"], ["--sims", "10", "--rule", "coinflip"], ["--sims", "10", "--schedule", "guided"],
+                 ["--sims", "10", "--warmup", "-1"], ["--sims", "10", "--pin", "99"]):
         r = cpp.run(["--snapshot", str(SNAP), *args])
         assert r.returncode in (1, 2), args
         assert r.returncode == 2 or "rule must be" in r.stderr, (args, r.stderr)

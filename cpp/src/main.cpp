@@ -19,6 +19,10 @@
 //       --threads T       OpenMP threads (default: all logical processors)
 //       --chunk C         seasons per work item (default 256)
 //       --home-field X    override the snapshot's home-field points (power checks)
+//       --warmup W        first run W untimed seasons (seed + 1), like the NumPy
+//                         benchmark's warm-up batch; also starts the threads
+//       --schedule S      dynamic (default) or static: OpenMP loop schedule
+//       --pin CPU         restrict the process to one logical CPU (benchmarks)
 //       --odds F          odds table CSV (same format as Python's season.py)
 //       --counts F        raw per-team tallies CSV (for statistical comparison)
 //       --season-out F    every season's outcome (verify.hpp format; small runs)
@@ -44,6 +48,7 @@
 #include "league.hpp"
 #include "output.hpp"
 #include "philox.hpp"
+#include "platform.hpp"
 #include "run.hpp"
 #include "snapshot.hpp"
 #include "verify.hpp"
@@ -60,7 +65,7 @@ void usage() {
                  "       cfbsim --snapshot DIR --verify-seasons IN [--rule sor|losses] --out OUT\n"
                  "       cfbsim --snapshot DIR --sims N [--seed S] [--rule sor|losses] [--threads T]\n"
                  "              [--chunk C] [--home-field X] [--odds F] [--counts F] [--season-out F]\n"
-                 "              [--timing F]\n"
+                 "              [--timing F] [--warmup W] [--schedule dynamic|static] [--pin CPU]\n"
                  "       cfbsim --philox-block C0,C1,C2,C3,K0,K1\n"
                  "       cfbsim --philox-stream SEED,SEASON,N\n");
 }
@@ -250,7 +255,7 @@ std::int64_t parse_int(const std::string& text, const char* what) {
 }
 
 std::string timing_json(const std::string& snapshot, const cfb::RunOptions& opt, const cfb::RunResult& r,
-                        double load_seconds, const cfb::League& lg) {
+                        double load_seconds, const cfb::League& lg, std::int64_t warmup, int pinned_cpu) {
     std::string out;
     {
         ObjectWriter w(out);
@@ -261,6 +266,10 @@ std::string timing_json(const std::string& snapshot, const cfb::RunOptions& opt,
         w.field("rule", std::string(opt.rule == cfb::Rule::Sor ? "sor" : "losses"));
         w.field("threads", static_cast<std::int32_t>(r.threads_used));
         w.field("chunk", opt.chunk);
+        w.field("schedule", std::string(opt.static_schedule ? "static" : "dynamic"));
+        w.field("warmup_seasons", static_cast<double>(warmup));
+        w.field("pinned_cpu", static_cast<std::int32_t>(pinned_cpu));
+        w.field("peak_mem_mib", cfb::peak_memory_mib());
         w.field("home_field", lg.params.home_field);
         w.field("load_seconds", load_seconds);
         w.field("sim_seconds", r.sim_seconds);
@@ -285,7 +294,7 @@ bool write_file(const std::string& path, const std::string& text) {
 int main(int argc, char** argv) {
     std::string snapshot_dir, dump_path, verify_in, out_path, league_path, seasons_in, rule_name = "sor";
     std::string sims, seed = "1", threads = "0", chunk = "256", home_field, odds_path, counts_path, season_out,
-        timing_path, philox_block, philox_stream;
+        timing_path, philox_block, philox_stream, warmup = "0", schedule = "dynamic", pin;
     bool build_info = false, game_params = false;
     const std::pair<const char*, std::string*> valued[] = {
         {"--snapshot", &snapshot_dir}, {"--dump-snapshot", &dump_path}, {"--verify-games", &verify_in},
@@ -294,6 +303,7 @@ int main(int argc, char** argv) {
         {"--threads", &threads},       {"--chunk", &chunk},             {"--home-field", &home_field},
         {"--odds", &odds_path},        {"--counts", &counts_path},      {"--season-out", &season_out},
         {"--timing", &timing_path},    {"--philox-block", &philox_block}, {"--philox-stream", &philox_stream},
+        {"--warmup", &warmup},         {"--schedule", &schedule},       {"--pin", &pin},
     };
     for (int i = 1; i < argc; ++i) {
         const std::string_view a = argv[i];
@@ -360,6 +370,15 @@ int main(int argc, char** argv) {
             opt.chunk = static_cast<std::int32_t>(parse_int(chunk, "--chunk"));
             opt.keep_outcomes = !season_out.empty();
             if (opt.n_sims < 1 || opt.threads < 0 || opt.chunk < 1) throw std::invalid_argument("--sims, --threads or --chunk out of range");
+            if (schedule != "dynamic" && schedule != "static") throw std::invalid_argument("--schedule must be dynamic or static");
+            opt.static_schedule = schedule == "static";
+            const std::int64_t n_warmup = parse_int(warmup, "--warmup");
+            if (n_warmup < 0) throw std::invalid_argument("--warmup must be >= 0");
+            int pinned_cpu = -1;
+            if (!pin.empty()) {
+                pinned_cpu = static_cast<int>(parse_int(pin, "--pin"));
+                if (!cfb::pin_to_cpu(pinned_cpu)) throw std::invalid_argument("cannot pin to CPU " + pin);
+            }
 
             const auto t0 = std::chrono::steady_clock::now();
             const cfb::Snapshot snap = cfb::load_snapshot(snapshot_dir);
@@ -375,6 +394,13 @@ int main(int argc, char** argv) {
             const cfb::League lg = cfb::League::from_snapshot(snap, params);
             const double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
 
+            if (n_warmup > 0) {  // untimed: page faults, thread start-up, clock ramp-up
+                cfb::RunOptions w = opt;
+                w.n_sims = n_warmup;
+                w.seed = opt.seed + 1;
+                w.keep_outcomes = false;
+                (void)cfb::run_fast(lg, w);
+            }
             const cfb::RunResult r = cfb::run_fast(lg, opt);
             std::printf("%s\n", snap.meta.label.c_str());
             std::printf("%lld seasons, %d threads: %.3f s (%.0f seasons/s)\n", static_cast<long long>(opt.n_sims),
@@ -382,7 +408,7 @@ int main(int argc, char** argv) {
             if (!odds_path.empty()) cfb::write_odds_csv(odds_path, snap, lg, r.counts);
             if (!counts_path.empty()) cfb::write_counts_csv(counts_path, snap, r.counts);
             if (!season_out.empty()) cfb::write_season_results(season_out, lg, r);
-            if (!timing_path.empty() && !write_file(timing_path, timing_json(snapshot_dir, opt, r, load_s, lg))) {
+            if (!timing_path.empty() && !write_file(timing_path, timing_json(snapshot_dir, opt, r, load_s, lg, n_warmup, pinned_cpu))) {
                 throw std::runtime_error("cannot write " + timing_path);
             }
             return 0;
