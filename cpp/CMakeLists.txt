@@ -1,4 +1,4 @@
-# C++ season simulator (Phase 2). Build from the repo root with:
+# C++ season simulator (Phase 2) and CUDA simulator (Phase 3). Build from the repo root with:
 #     python -m cfbsim.cpp build
 # which finds MSVC, then runs CMake with the Ninja generator into build/cpp/.
 cmake_minimum_required(VERSION 3.24)
@@ -31,7 +31,8 @@ if(MSVC)
   # /O2 /Ob2 /DNDEBUG.
   set(CFBSIM_OPTIONS /W4 /permissive- /utf-8 /fp:precise)
 endif()
-add_compile_options(${CFBSIM_OPTIONS})
+# C++ files only: nvcc has its own options (CUDA section below).
+add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:${CFBSIM_OPTIONS}>")
 
 # Compiler and flags are baked into the program so benchmarks can record them.
 string(TOUPPER "${CMAKE_BUILD_TYPE}" _bt)
@@ -58,3 +59,45 @@ target_link_libraries(cfbcore PUBLIC OpenMP::OpenMP_CXX)
 
 add_executable(cfbsim src/main.cpp)
 target_link_libraries(cfbsim PRIVATE cfbcore)
+
+# ---------------------------------------------------------------- CUDA (Phase 3)
+# Built only if CMake finds nvcc (CUDA Toolkit installed); otherwise the C++
+# program above builds as before. Details: docs/cuda.md.
+include(CheckLanguage)
+check_language(CUDA)
+if(CMAKE_CUDA_COMPILER)
+  # Compute capability 8.9 (Ada, RTX 40 series): nvcc emits machine code (SASS)
+  # for sm_89 plus PTX, so the program starts without JIT compilation.
+  if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+    set(CMAKE_CUDA_ARCHITECTURES 89)
+  endif()
+  enable_language(CUDA)
+  set(CMAKE_CUDA_STANDARD 20)
+  set(CMAKE_CUDA_STANDARD_REQUIRED ON)
+  set(CMAKE_CUDA_RUNTIME_LIBRARY Static)  # cudart linked in: no cudart DLL to ship
+
+  # --fmad=false: nvcc fuses a*b+c into one FMA instruction by default, which
+  #   rounds once instead of twice: the GPU twin of keeping /fp:contract off.
+  #   Verification needs the doubles bit-identical to the CPU.
+  #   (No --use_fast_math either: it would replace IEEE division.)
+  # -lineinfo: maps machine code to source lines for Nsight Compute; no speed cost.
+  # -Xcompiler: options for the host compiler (cl) on the C++ parts of .cu files.
+  #   /wd4211: a warning in the stub file nvcc generates for each .cu (not our code).
+  set(CFBSIM_CUDA_OPTIONS --fmad=false -lineinfo -Xcompiler=/W4,/utf-8,/fp:precise,/wd4211)
+  string(TOUPPER "${CMAKE_BUILD_TYPE}" _bt)
+  list(JOIN CFBSIM_CUDA_OPTIONS " " _cuopts)
+  set(CFBSIM_CUDA_FLAGS "${CMAKE_CUDA_FLAGS} ${CMAKE_CUDA_FLAGS_${_bt}} ${_cuopts}")
+  string(STRIP "${CFBSIM_CUDA_FLAGS}" CFBSIM_CUDA_FLAGS)
+  string(REPLACE "\"" "\\\"" CFBSIM_CUDA_FLAGS "${CFBSIM_CUDA_FLAGS}")  # goes into a C string literal
+  configure_file(cuda/build_info_cuda.hpp.in ${CMAKE_BINARY_DIR}/generated/build_info_cuda.hpp @ONLY)
+
+  add_executable(cfbsim_cuda
+    cuda/main.cu
+    cuda/device_info.cu
+    cuda/hello.cu
+  )
+  target_include_directories(cfbsim_cuda PRIVATE cuda ${CMAKE_BINARY_DIR}/generated)
+  target_compile_options(cfbsim_cuda PRIVATE "$<$<COMPILE_LANGUAGE:CUDA>:${CFBSIM_CUDA_OPTIONS}>")
+else()
+  message(STATUS "nvcc not found: skipping the CUDA program (cfbsim_cuda)")
+endif()

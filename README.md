@@ -25,10 +25,12 @@ python bench/run_bench.py [--impl cpp]                                     # ben
 python -m cfbsim.cpp build                                                 # C++ version -> build/cpp/cfbsim.exe
 build\cpp\cfbsim.exe --snapshot data\snapshots\2025_A_w00 --sims 1000000 --odds odds.csv --counts counts.csv  # all cores
 python -m cfbsim.compare_odds --ref bench\results\odds_numpy_2025_A_w00_1M.csv --ref-sims 1000000 --cand counts.csv
+python -m cfbsim.cpp cuda-info                                             # CUDA program (built if nvcc is found): flags + GPU
 ```
 
 The C++ version needs Visual Studio 2022 Build Tools, CMake and Ninja; see
-[docs/cpp.md](docs/cpp.md).
+[docs/cpp.md](docs/cpp.md). The CUDA version also needs the CUDA Toolkit 13.1; see
+[docs/cuda.md](docs/cuda.md).
 
 Snapshot file format: [docs/snapshot_format.md](docs/snapshot_format.md).
 Ratings and hindsight-leakage notes: [docs/ratings.md](docs/ratings.md).
@@ -42,7 +44,7 @@ Benchmark results: [docs/benchmarks.md](docs/benchmarks.md) (NumPy baseline 2,06
 ```
 src/cfbsim/        simulator package
   data/            CFBD client (cached) and snapshot builder
-cpp/               C++ simulator (CMake project)
+cpp/               C++ simulator (CMake project); cpp/cuda/ is the CUDA simulator
 tests/             pytest suite
 bench/             benchmark harness; results/ holds recorded numbers
 data/raw/          cached API responses (git-ignored)

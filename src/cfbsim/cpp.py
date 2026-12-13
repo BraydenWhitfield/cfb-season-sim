@@ -2,6 +2,10 @@
 
     python -m cfbsim.cpp build          # configure + compile into build/cpp/
     python -m cfbsim.cpp info           # toolchain and build flags as JSON
+    python -m cfbsim.cpp cuda-info      # CUDA program: nvcc flags and the GPU, as JSON
+
+The CUDA program (cfbsim_cuda, Phase 3) is built by the same build() when
+CMake finds nvcc; cuda_exe() returns None otherwise.
 
 On Windows the MSVC compiler only works inside a "Developer" environment
 (vcvars64.bat sets PATH, INCLUDE and LIB). build() finds Visual Studio with
@@ -26,6 +30,8 @@ from cfbsim.data.cfbd import REPO_ROOT
 SOURCE_DIR = REPO_ROOT / "cpp"
 BUILD_DIR = REPO_ROOT / "build" / "cpp"
 EXE_NAME = "cfbsim.exe" if os.name == "nt" else "cfbsim"
+CUDA_EXE_NAME = "cfbsim_cuda.exe" if os.name == "nt" else "cfbsim_cuda"
+NO_CUDA_DEVICE = 3  # cfbsim_cuda's exit code when there is no GPU or driver
 
 
 class ToolchainError(RuntimeError):
@@ -121,6 +127,29 @@ def run(args: list[str], **kwargs) -> subprocess.CompletedProcess:
     kwargs.setdefault("text", True)
     kwargs.setdefault("encoding", "utf-8")
     return subprocess.run([str(exe()), *args], **kwargs)
+
+
+def cuda_exe(build_type: str = "Release") -> Path | None:
+    """The built CUDA program, or None if it was not built (no CUDA Toolkit)."""
+    path = build_dir(build_type) / CUDA_EXE_NAME
+    return path if path.exists() else None
+
+
+def run_cuda(args: list[str], **kwargs) -> subprocess.CompletedProcess:
+    """Run the built CUDA program. Extra kwargs go to subprocess.run."""
+    path = cuda_exe()
+    if path is None:
+        raise ToolchainError("cfbsim_cuda was not built: install the CUDA Toolkit, then build again")
+    kwargs.setdefault("capture_output", True)
+    kwargs.setdefault("text", True)
+    kwargs.setdefault("encoding", "utf-8")
+    return subprocess.run([str(path), *args], **kwargs)
+
+
+def cuda_info() -> dict:
+    """nvcc version and flags, and the GPU's properties (benchmarks record both)."""
+    return {"build": json.loads(run_cuda(["--build-info"], check=True).stdout),
+            "device": json.loads(run_cuda(["--device-info"], check=True).stdout)}
 
 
 def build_info() -> dict:
@@ -309,13 +338,17 @@ def run_sims(snapshot: str | Path, n_sims: int, workdir: Path, seed: int = 1, ru
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["build", "info"])
+    ap.add_argument("command", choices=["build", "info", "cuda-info"])
     ap.add_argument("--debug", action="store_true", help="Debug build instead of Release")
     args = ap.parse_args(argv)
     try:
         if args.command == "build":
             path = build("Debug" if args.debug else "Release", quiet=False)
             print(f"built {path}")
+            cuda = cuda_exe("Debug" if args.debug else "Release")
+            print(f"built {cuda}" if cuda else "CUDA program not built (nvcc not found)")
+        elif args.command == "cuda-info":
+            print(json.dumps(cuda_info(), indent=2))
         else:
             print(json.dumps(build_info(), indent=2))
     except ToolchainError as e:
