@@ -53,10 +53,12 @@ cpp/
     main.cpp        command line (all modes; see the comment at the top)
     snapshot.hpp/.cpp   Snapshot (struct of arrays) and load_snapshot()
     game.hpp/.cpp   game model: GameParams, DrawLayout, prepare_matchup, play_game
+                    (in the header, CFB_HD: shared with the CUDA program)
+    hd.hpp          CFB_HD = __host__ __device__ under nvcc, empty otherwise
     league.hpp/.cpp League: per-snapshot tables (counted games, members, SOR benchmark)
     season.hpp/.cpp simulate_season (template over the draw source), Counts
     verify.hpp/.cpp verification mode: games or whole seasons from Python's draws
-    philox.hpp      Philox4x32-10 counter-based generator, per-season streams
+    philox.hpp      Philox4x32-10 counter-based generator, per-season streams (CFB_HD)
     run.hpp/.cpp    fast mode: OpenMP over seasons, per-thread tallies
     output.hpp/.cpp odds CSV (Python's format), raw counts CSV, season outcomes
     csv.hpp/.cpp    CSV reader (header row, RFC 4180 quoting, \n or \r\n)
@@ -280,7 +282,8 @@ directly from its position.
 - A season's result therefore depends only on `(seed, s)`, never on which
   thread ran it or when.
 - The layout copies cuRAND's `curand_init(seed, subsequence = s, offset = 0)`,
-  so the CUDA version can produce the same numbers (to be confirmed in Phase 3).
+  so the CUDA version can produce the same numbers (confirmed in Phase 3, for
+  any offset: [cuda.md](cuda.md#philox-on-the-gpu)).
 - Verified against the Random123 known-answer vectors, and against an
   independent NumPy implementation (`cfbsim.philox`) for seeds and seasons
   above 2^32.

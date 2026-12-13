@@ -73,14 +73,15 @@ void check_draws(const std::vector<double>& d, std::int32_t season) {
 
 }  // namespace
 
-void verify_games(const std::filesystem::path& in_path, const std::filesystem::path& out_path) {
+GameCases read_game_cases(const std::filesystem::path& in_path) {
     Reader r(read_bytes(in_path));
     char magic[8];
     r.take(magic, 8);
     if (std::memcmp(magic, "CFBGAME1", 8) != 0) throw std::runtime_error("not a game cases file (bad magic)");
 
+    GameCases c;
+    GameParams& p = c.params;
     const auto n_games = r.get<std::int32_t>();
-    GameParams p;
     p.poss_min = r.get<std::int32_t>();
     p.poss_max = r.get<std::int32_t>();
     p.max_ot_rounds = r.get<std::int32_t>();
@@ -99,31 +100,39 @@ void verify_games(const std::filesystem::path& in_path, const std::filesystem::p
     }
 
     const auto n = static_cast<std::size_t>(n_games);
-    const auto size = static_cast<std::size_t>(DrawLayout(p).size());
+    c.size = DrawLayout(p).size();
     const auto home_off = r.array<double>(n), home_def = r.array<double>(n), home_st = r.array<double>(n);
     const auto away_off = r.array<double>(n), away_def = r.array<double>(n), away_st = r.array<double>(n);
-    const auto draws = r.array<double>(n * size);
-    const auto neutral = r.array<std::uint8_t>(n);
+    c.draws = r.array<double>(n * static_cast<std::size_t>(c.size));
+    c.neutral = r.array<std::uint8_t>(n);
     if (!r.at_end()) throw std::runtime_error("game cases file has extra bytes");
 
     // The model assumes draws in [0, 1); 1.0 would make an out-of-range
     // possession count and read past this game's draws.
-    for (std::size_t i = 0; i < draws.size(); ++i) {
-        if (!(draws[i] >= 0.0 && draws[i] < 1.0)) {
+    for (std::size_t i = 0; i < c.draws.size(); ++i) {
+        if (!(c.draws[i] >= 0.0 && c.draws[i] < 1.0)) {
             throw std::runtime_error("draw " + std::to_string(i) + " is outside [0, 1)");
         }
     }
 
+    c.home.resize(n);
+    c.away.resize(n);
+    for (std::size_t g = 0; g < n; ++g) {
+        c.home[g] = Team{home_off[g], home_def[g], home_st[g]};
+        c.away[g] = Team{away_off[g], away_def[g], away_st[g]};
+    }
+    return c;
+}
+
+void write_game_results(const std::filesystem::path& out_path, const std::vector<GameResult>& results) {
+    const auto n_games = static_cast<std::int32_t>(results.size());
+    const auto n = results.size();
     std::vector<std::int32_t> home_pts(n), away_pts(n), ot_rounds(n);
     for (std::size_t g = 0; g < n; ++g) {
-        const Team home{home_off[g], home_def[g], home_st[g]};
-        const Team away{away_off[g], away_def[g], away_st[g]};
-        const GameResult res = simulate_game(home, away, neutral[g] != 0, p, draws.data() + g * size);
-        home_pts[g] = res.home_pts;
-        away_pts[g] = res.away_pts;
-        ot_rounds[g] = res.ot_rounds;
+        home_pts[g] = results[g].home_pts;
+        away_pts[g] = results[g].away_pts;
+        ot_rounds[g] = results[g].ot_rounds;
     }
-
     std::ofstream f(out_path, std::ios::binary);
     if (!f) throw std::runtime_error("cannot write " + out_path.string());
     f.write("CFBGRES1", 8);
@@ -132,6 +141,16 @@ void verify_games(const std::filesystem::path& in_path, const std::filesystem::p
     put(f, away_pts.data(), n);
     put(f, ot_rounds.data(), n);
     if (!f) throw std::runtime_error("error writing " + out_path.string());
+}
+
+void verify_games(const std::filesystem::path& in_path, const std::filesystem::path& out_path) {
+    const GameCases c = read_game_cases(in_path);
+    std::vector<GameResult> results(c.home.size());
+    for (std::size_t g = 0; g < results.size(); ++g) {
+        results[g] = simulate_game(c.home[g], c.away[g], c.neutral[g] != 0, c.params,
+                                   c.draws.data() + g * static_cast<std::size_t>(c.size));
+    }
+    write_game_results(out_path, results);
 }
 
 void verify_seasons(const std::filesystem::path& snapshot_dir, const std::filesystem::path& draws_path,

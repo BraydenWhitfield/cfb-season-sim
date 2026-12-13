@@ -95,8 +95,13 @@ if(CMAKE_CUDA_COMPILER)
     cuda/main.cu
     cuda/device_info.cu
     cuda/hello.cu
+    cuda/philox_gpu.cu
+    cuda/verify_games_gpu.cu
   )
   target_include_directories(cfbsim_cuda PRIVATE cuda ${CMAKE_BINARY_DIR}/generated)
+  # cfbcore: snapshot loader, League, file readers/writers (host code), and the
+  # CFB_HD headers (philox.hpp, game.hpp) that the kernels compile for the GPU.
+  target_link_libraries(cfbsim_cuda PRIVATE cfbcore)
   target_compile_options(cfbsim_cuda PRIVATE "$<$<COMPILE_LANGUAGE:CUDA>:${CFBSIM_CUDA_OPTIONS}>")
 else()
   message(STATUS "nvcc not found: skipping the CUDA program (cfbsim_cuda)")

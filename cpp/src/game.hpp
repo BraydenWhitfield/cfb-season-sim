@@ -10,11 +10,18 @@
 // Verification mode feeds play_game the exact draw lists Python used, so every
 // expression here follows game.py's order of operations: with /fp:precise the
 // doubles, and therefore the scores, are bit-identical.
+//
+// The model is CFB_HD (hd.hpp): the CUDA program compiles these same functions
+// for the GPU (with --fmad=false, the GPU twin of /fp:precise), so a GPU game
+// is the CPU game, not a port of it.
 #pragma once
+
+#include <math.h>  // ::ceil, which nvcc also provides in GPU code
 
 #include <cmath>
 #include <cstdint>
 
+#include "hd.hpp"
 #include "snapshot.hpp"
 
 namespace cfb {
@@ -44,7 +51,7 @@ struct GameParams {
     double two_pt_avg = 0.45;
     std::int32_t max_ot_rounds = 20;
 
-    double mean_poss() const { return (poss_min + poss_max) / 2.0; }
+    CFB_HD double mean_poss() const { return (poss_min + poss_max) / 2.0; }
 
     // Rating-scale values from a snapshot; everything else keeps its default.
     static GameParams from_meta(const SnapshotMeta& meta);
@@ -61,14 +68,14 @@ struct DrawLayout {
     std::int32_t poss_max;
     std::int32_t max_ot_rounds;
 
-    explicit DrawLayout(const GameParams& p) : poss_max(p.poss_max), max_ot_rounds(p.max_ot_rounds) {}
-    std::int32_t n() const { return 0; }
-    std::int32_t home() const { return 1; }
-    std::int32_t away() const { return 1 + poss_max; }
-    std::int32_t last() const { return 1 + 2 * poss_max; }
-    std::int32_t ot() const { return 2 + 2 * poss_max; }
-    std::int32_t coin() const { return ot() + 2 * max_ot_rounds; }
-    std::int32_t size() const { return coin() + 1; }  // 73 with the defaults
+    CFB_HD explicit DrawLayout(const GameParams& p) : poss_max(p.poss_max), max_ot_rounds(p.max_ot_rounds) {}
+    CFB_HD std::int32_t n() const { return 0; }
+    CFB_HD std::int32_t home() const { return 1; }
+    CFB_HD std::int32_t away() const { return 1 + poss_max; }
+    CFB_HD std::int32_t last() const { return 1 + 2 * poss_max; }
+    CFB_HD std::int32_t ot() const { return 2 + 2 * poss_max; }
+    CFB_HD std::int32_t coin() const { return ot() + 2 * max_ot_rounds; }
+    CFB_HD std::int32_t size() const { return coin() + 1; }  // 73 with the defaults
 };
 
 // One team's chances in one matchup, stored as cumulative thresholds for a
@@ -108,25 +115,85 @@ struct GameResult {
     std::int32_t ot_rounds;  // 0 = decided in regulation
 };
 
-Matchup prepare_matchup(const Team& home, const Team& away, bool neutral, const GameParams& p);
+namespace detail {
+// std::min / std::max are not available in GPU code. These return exactly
+// what they return: min(a, b) = b < a ? b : a, max(a, b) = a < b ? b : a.
+CFB_HD inline double dmin(double a, double b) { return b < a ? b : a; }
+CFB_HD inline double dmax(double a, double b) { return a < b ? b : a; }
+
+// clip(x, lo, hi), written as Python's min(max(x, lo), hi).
+CFB_HD inline double clip(double x, double lo, double hi) { return dmin(dmax(x, lo), hi); }
+
+// ---- step 1: expected points (game.expected_points)
+CFB_HD inline double expected_points(const Team& team, const Team& opp, const GameParams& p) {
+    return team.off + (opp.def - p.avg_def) + team.st;
+}
+
+// ---- step 2: per-possession odds (game.possession_probs)
+// e = expected points per possession = 7 P(TD) + 3 P(FG), with P(FG) = r P(TD).
+CFB_HD inline void possession_probs(double exp_pts, const GameParams& p, double& p_td, double& p_fg) {
+    const double r = p.fg_per_td;
+    const double max_pts = p.max_score_prob / (1.0 + r) * (7.0 + 3.0 * r) * p.mean_poss();
+    const double e = dmin(dmax(exp_pts, p.min_expected), max_pts) / p.mean_poss();
+    p_td = e / (7.0 + 3.0 * r);
+    p_fg = r * p_td;
+}
+
+// ---- step 4 inputs: overtime strength (game._ot_strength), 1.0 = average matchup
+CFB_HD inline double ot_strength(double exp_pts, const GameParams& p) {
+    return dmax(exp_pts, p.min_expected) / p.avg_off;
+}
+
+CFB_HD inline SideProbs side_probs(double exp_pts, const GameParams& p) {
+    SideProbs s{};
+    double p_td = 0.0, p_fg = 0.0;
+    possession_probs(exp_pts, p, p_td, p_fg);
+    s.td = p_td;
+    s.score = p_td + p_fg;
+    // End of game (game.final_possession): trailing by 3, play for the tying FG.
+    s.late_score = p_td + dmax(p_fg, dmin(p.late_fg_prob, 1.0 - p_td));
+
+    const double strength = ot_strength(exp_pts, p);
+    const double ot_td = clip(p.ot_td_avg * strength, 0.10, 0.85);  // game._ot_possession
+    s.ot_td = ot_td;
+    s.ot_score = ot_td + (1 - ot_td) * p.ot_fg_share;
+    s.two_pt = clip(p.two_pt_avg * strength, 0.10, 0.85);           // game._two_point_try
+    return s;
+}
+}  // namespace detail
+
+CFB_HD inline Matchup prepare_matchup(const Team& home, const Team& away, bool neutral, const GameParams& p) {
+    // Home field split evenly (game.matchup_expected_points).
+    const double hf = neutral ? 0.0 : p.home_field / 2;
+    const double exp_h = detail::expected_points(home, away, p) + hf;
+    const double exp_a = detail::expected_points(away, home, p) - hf;
+    return {detail::side_probs(exp_h, p), detail::side_probs(exp_a, p)};
+}
 
 // Integer threshold for a 32-bit draw (exact: multiplying by 2^32 is exact in
 // floating point, and p is in [0, 1]).
-inline std::uint64_t threshold(double p) { return static_cast<std::uint64_t>(std::ceil(p * 4294967296.0)); }
-MatchupThresholds to_thresholds(const Matchup& m);
+CFB_HD inline std::uint64_t threshold(double p) { return static_cast<std::uint64_t>(::ceil(p * 4294967296.0)); }
+
+CFB_HD inline MatchupThresholds to_thresholds(const Matchup& m) {
+    auto side = [](const SideProbs& s) {
+        return SideT<std::uint64_t>{threshold(s.td),     threshold(s.score),    threshold(s.late_score),
+                                    threshold(s.ot_td), threshold(s.ot_score), threshold(s.two_pt)};
+    };
+    return {side(m.home), side(m.away)};
+}
 
 namespace detail {
 // Possession count index floor(u * span), and "u < 0.5", for both draw forms.
 // For a 32-bit u these equal the double versions applied to u * 2^-32.
-inline std::int32_t span_index(double u, std::int32_t span) { return static_cast<std::int32_t>(u * span); }
-inline std::int32_t span_index(std::uint32_t u, std::int32_t span) {
+CFB_HD inline std::int32_t span_index(double u, std::int32_t span) { return static_cast<std::int32_t>(u * span); }
+CFB_HD inline std::int32_t span_index(std::uint32_t u, std::int32_t span) {
     return static_cast<std::int32_t>((std::uint64_t{u} * static_cast<std::uint64_t>(span)) >> 32);
 }
-inline bool low_half(double u) { return u < 0.5; }
-inline bool low_half(std::uint32_t u) { return u < 0x80000000u; }
+CFB_HD inline bool low_half(double u) { return u < 0.5; }
+CFB_HD inline bool low_half(std::uint32_t u) { return u < 0x80000000u; }
 
 template <class T, class U>
-std::int32_t score_possessions(const SideT<T>& s, std::int32_t first, std::int32_t n, U&& draw) {
+CFB_HD std::int32_t score_possessions(const SideT<T>& s, std::int32_t first, std::int32_t n, U&& draw) {
     std::int32_t pts = 0;
     for (std::int32_t i = 0; i < n; ++i) {
         const auto u = draw(first + i);
@@ -141,7 +208,7 @@ std::int32_t score_possessions(const SideT<T>& s, std::int32_t first, std::int32
 // game's list (DrawLayout positions): a double in [0, 1) or a uint32,
 // matching T. Only the numbers the game needs are requested.
 template <class T, class DrawFn>
-GameResult play_game_t(const MatchupT<T>& m, DrawFn&& draw, const GameParams& p) {
+CFB_HD GameResult play_game_t(const MatchupT<T>& m, DrawFn&& draw, const GameParams& p) {
     const DrawLayout L(p);
 
     // Regulation: the same number of possessions for both teams
@@ -190,11 +257,11 @@ GameResult play_game_t(const MatchupT<T>& m, DrawFn&& draw, const GameParams& p)
 }
 
 // Verification mode: `draws` points at DrawLayout(p).size() uniforms in [0, 1).
-inline GameResult play_game(const Matchup& m, const double* draws, const GameParams& p) {
+CFB_HD inline GameResult play_game(const Matchup& m, const double* draws, const GameParams& p) {
     return play_game_t(m, [draws](std::int32_t k) { return draws[k]; }, p);
 }
 
-inline GameResult simulate_game(const Team& home, const Team& away, bool neutral, const GameParams& p,
+CFB_HD inline GameResult simulate_game(const Team& home, const Team& away, bool neutral, const GameParams& p,
                                 const double* draws) {
     return play_game(prepare_matchup(home, away, neutral, p), draws, p);
 }

@@ -330,8 +330,8 @@ int main(int argc, char** argv) {
             const auto v = parse_list(philox_block, 16);
             if (v.size() != 6) throw std::invalid_argument("--philox-block needs 6 words");
             const cfb::PhiloxBlock out = cfb::philox4x32_10(
-                {static_cast<std::uint32_t>(v[0]), static_cast<std::uint32_t>(v[1]), static_cast<std::uint32_t>(v[2]),
-                 static_cast<std::uint32_t>(v[3])},
+                cfb::PhiloxBlock{{static_cast<std::uint32_t>(v[0]), static_cast<std::uint32_t>(v[1]),
+                                  static_cast<std::uint32_t>(v[2]), static_cast<std::uint32_t>(v[3])}},
                 static_cast<std::uint32_t>(v[4]), static_cast<std::uint32_t>(v[5]));
             std::printf("%08x %08x %08x %08x\n", out[0], out[1], out[2], out[3]);
             return 0;
