@@ -28,6 +28,15 @@
 
 namespace cfb::cuda {
 
+// One committee-ranking entry: the team's sort key stored next to its id, so a
+// comparison reads the key from the element itself instead of looking it up in
+// a separate array through the id (optimization round 2, docs/cuda.md).
+// "Higher key first": key = SOR for rule sor, -(losses) for rule losses.
+struct alignas(16) RankEntry {
+    double key;
+    std::int32_t team;
+};
+
 // One thread's scratch for one season (SeasonWork + SeasonOutcome).
 // Declared as a local variable in the kernel, so it lives in "local memory":
 // private to the thread, physically in GPU DRAM, cached in L1/L2.
@@ -37,8 +46,7 @@ struct SeasonScratch {
     std::int32_t h2h[kMaxH2H];  // conference-game wins by member pair
     std::int32_t c_wins[kMaxTeams], c_losses[kMaxTeams];  // committee record: title game included
     double ccg_p[kMaxTeams];
-    double sor[kMaxFbs];
-    std::int32_t ranking[kMaxFbs];  // committee ranking, best first
+    RankEntry ranking[kMaxFbs];  // committee ranking, best first
     std::uint8_t is_champion[kMaxTeams], in_field[kMaxTeams];
     // outcome (reg_wins = wins)
     std::int32_t finalists[2 * kMaxConf], champions[kMaxConf];
@@ -128,10 +136,10 @@ __device__ inline void pct(std::int64_t w, std::int64_t g, std::int64_t& num, st
 }
 
 // Stable insertion sort of a[0..n) by less(x, y) ("x goes before y").
-template <class Less>
-__device__ void insertion_sort(std::int32_t* a, std::int32_t n, Less less) {
+template <class T, class Less>
+__device__ void insertion_sort(T* a, std::int32_t n, Less less) {
     for (std::int32_t i = 1; i < n; ++i) {
-        const std::int32_t x = a[i];
+        const T x = a[i];
         std::int32_t j = i - 1;
         while (j >= 0 && less(x, a[j])) {  // strictly better only: equal keys keep their order
             a[j + 1] = a[j];
@@ -238,23 +246,24 @@ __device__ inline void committee_ranking(const DeviceLeague& lg, SeasonScratch& 
         ++w.c_losses[champ == s1 ? s2 : s1];
     }
 
-    for (std::int32_t t = 0; t < lg.n_fbs; ++t) w.ranking[t] = t;
-    if (rule == Rule::Sor) {
-        for (std::int32_t t = 0; t < lg.n_fbs; ++t) {
-            w.sor[t] = static_cast<double>(w.c_wins[t]) - lg.bench_exp_reg[t] - w.ccg_p[t];
-        }
-        insertion_sort(w.ranking, lg.n_fbs, [&](std::int32_t a, std::int32_t b) {
-            if (w.sor[a] != w.sor[b]) return w.sor[a] > w.sor[b];
-            if (lg.team_rating[a] != lg.team_rating[b]) return lg.team_rating[a] > lg.team_rating[b];
-            return w.tiebreak[a] < w.tiebreak[b];
-        });
-    } else {
-        insertion_sort(w.ranking, lg.n_fbs, [&](std::int32_t a, std::int32_t b) {
-            if (w.c_losses[a] != w.c_losses[b]) return w.c_losses[a] < w.c_losses[b];
-            if (lg.team_rating[a] != lg.team_rating[b]) return lg.team_rating[a] > lg.team_rating[b];
-            return w.tiebreak[a] < w.tiebreak[b];
-        });
+    // Entries in ascending team id, as std::stable_sort starts from iota.
+    // The key gives the same order as season.cpp's comparator on the first
+    // key: SOR higher first; for losses, -(losses) higher first is exactly
+    // "fewer losses first" (small integers are exact doubles).
+    for (std::int32_t t = 0; t < lg.n_fbs; ++t) {
+        const double key = rule == Rule::Sor
+                               ? static_cast<double>(w.c_wins[t]) - lg.bench_exp_reg[t] - w.ccg_p[t]
+                               : -static_cast<double>(w.c_losses[t]);
+        w.ranking[t] = RankEntry{key, t};
     }
+    // Ties on the key (rare) fall back to rating, then the random tiebreak:
+    // only then are other arrays read through the team id.
+    insertion_sort(w.ranking, lg.n_fbs, [&](const RankEntry& x, const RankEntry& y) {
+        if (x.key != y.key) return x.key > y.key;
+        const double rx = lg.team_rating[x.team], ry = lg.team_rating[y.team];
+        if (rx != ry) return rx > ry;
+        return w.tiebreak[x.team] < w.tiebreak[y.team];
+    });
 }
 
 // ---- 6. CFP field (season.cpp select_cfp): 5 best-ranked champions + 7 best others.
@@ -265,17 +274,17 @@ __device__ inline void select_cfp(const DeviceLeague& lg, SeasonScratch& w) {
     }
     int n_auto = 0;
     for (std::int32_t i = 0; i < lg.n_fbs && n_auto < kAutoBids; ++i) {
-        const std::int32_t t = w.ranking[i];
+        const std::int32_t t = w.ranking[i].team;
         if (w.is_champion[t]) { w.in_field[t] = 1; ++n_auto; }
     }
     int n_large = 0;
     for (std::int32_t i = 0; i < lg.n_fbs && n_large < kFieldSize - n_auto; ++i) {
-        const std::int32_t t = w.ranking[i];
+        const std::int32_t t = w.ranking[i].team;
         if (!w.in_field[t]) { w.in_field[t] = 2; ++n_large; }  // 2: at-large
     }
     int s = 0;
     for (std::int32_t i = 0; i < lg.n_fbs && s < kFieldSize; ++i) {
-        const std::int32_t t = w.ranking[i];
+        const std::int32_t t = w.ranking[i].team;
         if (w.in_field[t]) w.seeds[s++] = t;
     }
 }
