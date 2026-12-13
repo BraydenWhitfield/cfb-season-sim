@@ -33,7 +33,8 @@ Git:
 
 Phases 1-3 are complete: Python/NumPy, C++/OpenMP, and CUDA (kernel,
 verification, three optimization rounds), and all three are benchmarked by the
-harness (PR 8). Remaining: the README write-up.
+harness (PR 8), and the README write-up and 2025 backtest
+(docs/backtest.md) are done.
 
 Benchmark: 2025 preseason snapshot `2025_A_w00` (878 games/season), rule `sor`,
 i7-13800H + RTX 4050 Laptop GPU (6 GB, cc 8.9, 20 SMs), plugged in, median of
@@ -157,5 +158,5 @@ Future work (documented in docs/cuda.md, not done):
   (dynamic shared memory) to lift the 12-blocks-per-SM cap for small blocks.
 - Single-thread C++ tuning (branchy possession loop, Philox cost).
 
-Next steps:
-1. README write-up of the whole project (plot: docs/img/throughput.png).
+Next steps: none planned; candidates are the future-work items above, transfer
+adjustments to the ratings, and the 2026 season.
