@@ -1,8 +1,8 @@
 """The C++ snapshot loader must read exactly what the Python loader reads.
 
-Builds cpp/ once per test session (skipped if no C++ toolchain is installed),
-runs `cfbsim --dump-snapshot`, and compares every array to load_snapshot()
-with ==: doubles must be bit-identical, not just close.
+Builds cpp/ once per test session (fixture in conftest.py; skipped if no C++
+toolchain is installed), runs `cfbsim --dump-snapshot`, and compares every
+array to load_snapshot() with ==: doubles must be bit-identical, not just close.
 """
 
 from __future__ import annotations
@@ -26,14 +26,6 @@ FIELDS = [
     "game_week", "game_home", "game_away", "game_neutral", "game_conf", "game_played",
     "game_home_pts", "game_away_pts",
 ]
-
-
-@pytest.fixture(scope="session")
-def cfbsim_exe():
-    try:
-        return cpp.build()
-    except cpp.ToolchainError as e:
-        pytest.skip(f"C++ toolchain not available: {e}")
 
 
 def dump(snapshot: Path, tmp_path: Path) -> dict:

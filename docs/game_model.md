@@ -63,6 +63,14 @@ simulates any array of games at once, e.g. (seasons x 879 games).
 Rough speed (not the benchmark): about 0.6 us per game vectorized vs 12.5 us
 one at a time.
 
+## C++ version (`cpp/src/game.cpp`)
+
+The same model in C++, split into `prepare_matchup` (all floating-point math,
+once per game) and `play_game` (draws compared against the stored
+probabilities). In verification mode it matches `game.simulate_game` exactly,
+including on draws placed exactly on each probability threshold. Details and
+tests: [cpp.md](cpp.md#game-model-and-verification-mode).
+
 ## Parameters and why
 
 | Parameter | Value | Source |

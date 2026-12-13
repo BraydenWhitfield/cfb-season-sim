@@ -47,12 +47,15 @@ record them.
 cpp/
   CMakeLists.txt
   src/
-    main.cpp        command line: --snapshot, --dump-snapshot, --build-info
+    main.cpp        command line: --snapshot, --dump-snapshot, --build-info,
+                    --game-params, --verify-games
     snapshot.hpp/.cpp   Snapshot (struct of arrays) and load_snapshot()
+    game.hpp/.cpp   game model: GameParams, DrawLayout, prepare_matchup, play_game
+    verify.hpp/.cpp verification mode: simulate games from Python's draw lists
     csv.hpp/.cpp    CSV reader (header row, RFC 4180 quoting, \n or \r\n)
     json.hpp/.cpp   JSON reader for meta.json
     build_info.hpp.in   compiler/flags, filled in by CMake
-src/cfbsim/cpp.py   find MSVC, build, run (used by tests and the benchmark harness)
+src/cfbsim/cpp.py   find MSVC, build, run; write/read verification files
 ```
 
 Everything except `main.cpp` is in the static library `cfbcore`, so later test
@@ -79,3 +82,67 @@ round-trip form) and the test compares them to Python's loader with `==`, not
 a tolerance. A deliberate bug that rounded ratings to `float` made all six
 snapshot comparisons fail. Other tests cover quoted names with commas, UTF-8
 names, `\r\n` files, and each kind of rejected input.
+
+## Game model and verification mode
+
+`cpp/src/game.cpp` is a line-by-line port of `src/cfbsim/game.py`
+([game_model.md](game_model.md)), in two steps:
+
+- `prepare_matchup(home, away, neutral, params)` does all the floating-point
+  math once per game: expected points, then each team's thresholds for a
+  uniform draw `u`: TD if `u < td`, FG if `u < score`, the raised
+  `late_score` for the final possession when trailing by 3, and the overtime
+  and two-point thresholds.
+- `play_game(matchup, draws, params)` only compares the 73 draws (layout in
+  `DrawLayout`) against those thresholds and adds up points.
+
+Keeping the math out of the per-game loop is faster, and it is the split that
+fast mode (PR 4) needs: there the thresholds become 32-bit integers and the
+draws come from a counter-based generator, with no change to the model.
+`GameParams` has the same fields and defaults as Python's, and
+`GameParams::from_meta` reads the snapshot's averages and home field;
+`cfbsim --game-params [--snapshot DIR]` prints them and a test compares them
+to Python's.
+
+**Bit-exact by construction.** Every expression keeps `game.py`'s order of
+operations: floating-point addition is not associative, so
+`off + (def - avg) + st` and `off + def - avg + st` can differ in the last bit.
+Under `/fp:precise` MSVC evaluates each operation in IEEE double exactly as
+written, which is what Python does.
+
+**Verification mode.** Python writes a binary file of games (both teams'
+ratings, neutral flag, all parameters, and each game's 73 draws);
+`cfbsim --verify-games IN --out OUT` simulates them and writes the scores and
+overtime rounds (formats in `verify.hpp`, Python side in `cfbsim.cpp`). Draws
+outside [0, 1) are rejected, since a draw of 1.0 would produce a 16th
+possession and read past the game's draws.
+
+**Tests** (`tests/test_cpp_game.py`): all results must be identical to
+`game.simulate_game` on
+
+- 20,000 random matchups (ratings from far below to far above average);
+- 20,000 even matchups (lots of overtime and two-point rounds);
+- the hand-built "trailing by 3, then 20 scoreless OT rounds and a coin flip" game;
+- 20,000 games whose draws all sit **exactly on a probability threshold or one
+  double below it**, plus 10,000 such games with lopsided teams and
+  non-default parameters, so both clips (`min_expected`, `max_score_prob`)
+  are hit;
+- non-default parameters that change the draw layout;
+- 5x the 2025 schedule with the snapshot's parameters;
+- draws of 0.0 and the largest double below 1.0.
+
+**Mutation checks.** Each change below was made on purpose and the tests were
+run (all were then reverted):
+
+| change | caught by |
+|---|---|
+| `off + def - avg + st` instead of `off + (def - avg) + st` | threshold tests |
+| cap computed as `x * (7+3r) / (1+r)` instead of `x / (1+r) * (7+3r)` | clip test only (with the default constants both orders round to the same double, so the clip test uses constants where they differ) |
+| `u <= td` instead of `u < td` | threshold tests |
+| overtime FG threshold rewritten algebraically | threshold tests |
+| trailing-by-3 rule removed | 8 tests |
+| compiled with `/fp:fast /arch:AVX2` (allows FMA and reordering) | threshold tests |
+
+The random-draw tests alone miss the one-ulp changes: a random draw almost
+never lands within one ulp of a threshold. That is why the threshold tests
+exist, and why fast-math is off.

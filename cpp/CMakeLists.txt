@@ -34,8 +34,10 @@ configure_file(src/build_info.hpp.in ${CMAKE_BINARY_DIR}/generated/build_info.hp
 # Everything except main() lives in a library so later test programs can link it.
 add_library(cfbcore STATIC
   src/csv.cpp
+  src/game.cpp
   src/json.cpp
   src/snapshot.cpp
+  src/verify.cpp
 )
 target_include_directories(cfbcore PUBLIC src ${CMAKE_BINARY_DIR}/generated)
 
