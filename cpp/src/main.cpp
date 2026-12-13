@@ -13,10 +13,24 @@
 //   cfbsim --snapshot DIR --verify-seasons IN [--rule sor|losses] --out OUT
 //                                             verification mode: simulate whole seasons
 //                                             from Python's SeasonDraws
+//   cfbsim --snapshot DIR --sims N [options]  fast mode: Philox draws, OpenMP threads
+//       --seed S          random seed (default 1); season s uses Philox stream (S, s)
+//       --rule R          committee rule: sor (default) or losses
+//       --threads T       OpenMP threads (default: all logical processors)
+//       --chunk C         seasons per work item (default 256)
+//       --home-field X    override the snapshot's home-field points (power checks)
+//       --odds F          odds table CSV (same format as Python's season.py)
+//       --counts F        raw per-team tallies CSV (for statistical comparison)
+//       --season-out F    every season's outcome (verify.hpp format; small runs)
+//       --timing F        timing and build information as JSON
+//   cfbsim --philox-block C0,C1,C2,C3,K0,K1   one raw Philox4x32-10 block (hex words)
+//   cfbsim --philox-stream SEED,SEASON,N      first N numbers of a season's stream
 //
-// Fast simulation (Philox, OpenMP) is added in the next PR. Exit code 0 on success, 1 on bad
-// input files, 2 on bad arguments.
+// Exit code 0 on success, 1 on bad input files, 2 on bad arguments.
+#include <omp.h>
+
 #include <charconv>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <exception>
@@ -28,6 +42,9 @@
 #include "build_info.hpp"
 #include "game.hpp"
 #include "league.hpp"
+#include "output.hpp"
+#include "philox.hpp"
+#include "run.hpp"
 #include "snapshot.hpp"
 #include "verify.hpp"
 
@@ -40,7 +57,12 @@ void usage() {
                  "       cfbsim --game-params [--snapshot DIR]\n"
                  "       cfbsim --verify-games IN --out OUT\n"
                  "       cfbsim --snapshot DIR --dump-league FILE\n"
-                 "       cfbsim --snapshot DIR --verify-seasons IN [--rule sor|losses] --out OUT\n");
+                 "       cfbsim --snapshot DIR --verify-seasons IN [--rule sor|losses] --out OUT\n"
+                 "       cfbsim --snapshot DIR --sims N [--seed S] [--rule sor|losses] [--threads T]\n"
+                 "              [--chunk C] [--home-field X] [--odds F] [--counts F] [--season-out F]\n"
+                 "              [--timing F]\n"
+                 "       cfbsim --philox-block C0,C1,C2,C3,K0,K1\n"
+                 "       cfbsim --philox-stream SEED,SEASON,N\n");
 }
 
 // --- tiny JSON writer for --dump-snapshot and --build-info ---------------
@@ -201,6 +223,57 @@ std::string dump_league(const cfb::League& lg) {
     return out;
 }
 
+// Comma-separated unsigned integers (base 10, or 16 with base = 16).
+std::vector<std::uint64_t> parse_list(std::string_view text, int base) {
+    std::vector<std::uint64_t> out;
+    while (true) {
+        const std::size_t comma = text.find(',');
+        const std::string_view item = text.substr(0, comma);
+        std::uint64_t v = 0;
+        auto [end, ec] = std::from_chars(item.data(), item.data() + item.size(), v, base);
+        if (ec != std::errc() || end != item.data() + item.size() || item.empty()) {
+            throw std::invalid_argument("bad number '" + std::string(item) + "'");
+        }
+        out.push_back(v);
+        if (comma == std::string_view::npos) return out;
+        text.remove_prefix(comma + 1);
+    }
+}
+
+std::int64_t parse_int(const std::string& text, const char* what) {
+    std::int64_t v = 0;
+    auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), v);
+    if (ec != std::errc() || end != text.data() + text.size() || text.empty()) {
+        throw std::invalid_argument(std::string("bad ") + what + " '" + text + "'");
+    }
+    return v;
+}
+
+std::string timing_json(const std::string& snapshot, const cfb::RunOptions& opt, const cfb::RunResult& r,
+                        double load_seconds, const cfb::League& lg) {
+    std::string out;
+    {
+        ObjectWriter w(out);
+        w.field("impl", std::string("cpp"));
+        w.field("snapshot", snapshot);
+        w.field("n_sims", static_cast<double>(opt.n_sims));
+        w.field("seed", static_cast<double>(opt.seed));
+        w.field("rule", std::string(opt.rule == cfb::Rule::Sor ? "sor" : "losses"));
+        w.field("threads", static_cast<std::int32_t>(r.threads_used));
+        w.field("chunk", opt.chunk);
+        w.field("home_field", lg.params.home_field);
+        w.field("load_seconds", load_seconds);
+        w.field("sim_seconds", r.sim_seconds);
+        w.field("seasons_per_second", r.sim_seconds > 0 ? opt.n_sims / r.sim_seconds : 0.0);
+        w.field("omp_max_threads", static_cast<std::int32_t>(omp_get_max_threads()));
+        w.field("compiler", std::string(cfb::build_info::compiler_id) + " " + cfb::build_info::compiler_version);
+        w.field("build_type", std::string(cfb::build_info::build_type));
+        w.field("cxx_flags", std::string(cfb::build_info::cxx_flags));
+    }
+    out += '\n';
+    return out;
+}
+
 bool write_file(const std::string& path, const std::string& text) {
     std::ofstream f(path, std::ios::binary);
     f << text;
@@ -210,34 +283,54 @@ bool write_file(const std::string& path, const std::string& text) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    std::string snapshot_dir, dump_path, verify_in, out_path, league_path, seasons_in, rule = "sor";
+    std::string snapshot_dir, dump_path, verify_in, out_path, league_path, seasons_in, rule_name = "sor";
+    std::string sims, seed = "1", threads = "0", chunk = "256", home_field, odds_path, counts_path, season_out,
+        timing_path, philox_block, philox_stream;
     bool build_info = false, game_params = false;
+    const std::pair<const char*, std::string*> valued[] = {
+        {"--snapshot", &snapshot_dir}, {"--dump-snapshot", &dump_path}, {"--verify-games", &verify_in},
+        {"--out", &out_path},          {"--dump-league", &league_path}, {"--verify-seasons", &seasons_in},
+        {"--rule", &rule_name},        {"--sims", &sims},               {"--seed", &seed},
+        {"--threads", &threads},       {"--chunk", &chunk},             {"--home-field", &home_field},
+        {"--odds", &odds_path},        {"--counts", &counts_path},      {"--season-out", &season_out},
+        {"--timing", &timing_path},    {"--philox-block", &philox_block}, {"--philox-stream", &philox_stream},
+    };
     for (int i = 1; i < argc; ++i) {
-        std::string_view a = argv[i];
+        const std::string_view a = argv[i];
+        if (a == "--build-info") { build_info = true; continue; }
+        if (a == "--game-params") { game_params = true; continue; }
         std::string* value = nullptr;
-        if (a == "--build-info") build_info = true;
-        else if (a == "--game-params") game_params = true;
-        else if (a == "--snapshot") value = &snapshot_dir;
-        else if (a == "--dump-snapshot") value = &dump_path;
-        else if (a == "--verify-games") value = &verify_in;
-        else if (a == "--out") value = &out_path;
-        else if (a == "--dump-league") value = &league_path;
-        else if (a == "--verify-seasons") value = &seasons_in;
-        else if (a == "--rule") value = &rule;
-        else {
-            std::fprintf(stderr, "unknown argument: %s\n", argv[i]);
+        for (const auto& [name, target] : valued) {
+            if (a == name) value = target;
+        }
+        if (!value || i + 1 >= argc) {
+            std::fprintf(stderr, value ? "missing value for %s\n" : "unknown argument: %s\n", argv[i]);
             usage();
             return 2;
         }
-        if (value) {
-            if (i + 1 >= argc) { usage(); return 2; }
-            *value = argv[++i];
-        }
+        *value = argv[++i];
     }
 
     try {
         if (build_info) {
             std::fputs(build_info_json().c_str(), stdout);
+            return 0;
+        }
+        if (!philox_block.empty()) {
+            const auto v = parse_list(philox_block, 16);
+            if (v.size() != 6) throw std::invalid_argument("--philox-block needs 6 words");
+            const cfb::PhiloxBlock out = cfb::philox4x32_10(
+                {static_cast<std::uint32_t>(v[0]), static_cast<std::uint32_t>(v[1]), static_cast<std::uint32_t>(v[2]),
+                 static_cast<std::uint32_t>(v[3])},
+                static_cast<std::uint32_t>(v[4]), static_cast<std::uint32_t>(v[5]));
+            std::printf("%08x %08x %08x %08x\n", out[0], out[1], out[2], out[3]);
+            return 0;
+        }
+        if (!philox_stream.empty()) {
+            const auto v = parse_list(philox_stream, 10);
+            if (v.size() != 3) throw std::invalid_argument("--philox-stream needs SEED,SEASON,N");
+            cfb::PhiloxStream stream(v[0], v[1]);
+            for (std::uint64_t n = 0; n < v[2]; ++n) std::printf("%u\n", stream(n));
             return 0;
         }
         if (!verify_in.empty()) {
@@ -254,7 +347,44 @@ int main(int argc, char** argv) {
         if (snapshot_dir.empty()) { usage(); return 2; }
         if (!seasons_in.empty()) {
             if (out_path.empty()) { usage(); return 2; }
-            cfb::verify_seasons(snapshot_dir, seasons_in, rule, out_path);
+            cfb::verify_seasons(snapshot_dir, seasons_in, rule_name, out_path);
+            return 0;
+        }
+
+        if (!sims.empty()) {  // fast mode
+            cfb::RunOptions opt;
+            opt.n_sims = parse_int(sims, "--sims");
+            opt.seed = static_cast<std::uint64_t>(parse_int(seed, "--seed"));
+            opt.rule = cfb::parse_rule(rule_name);
+            opt.threads = static_cast<int>(parse_int(threads, "--threads"));
+            opt.chunk = static_cast<std::int32_t>(parse_int(chunk, "--chunk"));
+            opt.keep_outcomes = !season_out.empty();
+            if (opt.n_sims < 1 || opt.threads < 0 || opt.chunk < 1) throw std::invalid_argument("--sims, --threads or --chunk out of range");
+
+            const auto t0 = std::chrono::steady_clock::now();
+            const cfb::Snapshot snap = cfb::load_snapshot(snapshot_dir);
+            cfb::GameParams params = cfb::GameParams::from_meta(snap.meta);
+            if (!home_field.empty()) {
+                double hf = 0.0;
+                auto [end, ec] = std::from_chars(home_field.data(), home_field.data() + home_field.size(), hf);
+                if (ec != std::errc() || end != home_field.data() + home_field.size()) {
+                    throw std::invalid_argument("bad --home-field '" + home_field + "'");
+                }
+                params.home_field = hf;
+            }
+            const cfb::League lg = cfb::League::from_snapshot(snap, params);
+            const double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+
+            const cfb::RunResult r = cfb::run_fast(lg, opt);
+            std::printf("%s\n", snap.meta.label.c_str());
+            std::printf("%lld seasons, %d threads: %.3f s (%.0f seasons/s)\n", static_cast<long long>(opt.n_sims),
+                        r.threads_used, r.sim_seconds, opt.n_sims / r.sim_seconds);
+            if (!odds_path.empty()) cfb::write_odds_csv(odds_path, snap, lg, r.counts);
+            if (!counts_path.empty()) cfb::write_counts_csv(counts_path, snap, r.counts);
+            if (!season_out.empty()) cfb::write_season_results(season_out, lg, r);
+            if (!timing_path.empty() && !write_file(timing_path, timing_json(snapshot_dir, opt, r, load_s, lg))) {
+                throw std::runtime_error("cannot write " + timing_path);
+            }
             return 0;
         }
 
@@ -263,13 +393,14 @@ int main(int argc, char** argv) {
         std::printf("%d season, as of week %d: %zu teams (%zu FBS), %zu conferences, %zu games\n", snap.meta.year,
                     snap.meta.as_of_week, snap.n_teams(), snap.n_fbs(), snap.n_conf(), snap.n_games());
         if (!dump_path.empty() && !write_file(dump_path, dump_snapshot(snap))) {
-            std::fprintf(stderr, "error: cannot write %s\n", dump_path.c_str());
-            return 1;
+            throw std::runtime_error("cannot write " + dump_path);
         }
         if (!league_path.empty() && !write_file(league_path, dump_league(cfb::League::from_snapshot(snap)))) {
-            std::fprintf(stderr, "error: cannot write %s\n", league_path.c_str());
-            return 1;
+            throw std::runtime_error("cannot write " + league_path);
         }
+    } catch (const std::invalid_argument& e) {
+        std::fprintf(stderr, "error: %s\n", e.what());
+        return 2;
     } catch (const std::exception& e) {
         std::fprintf(stderr, "error: %s\n", e.what());
         return 1;

@@ -49,6 +49,7 @@ struct League {
     std::vector<std::uint8_t> game_neutral, game_conf, game_played;
     std::vector<std::int32_t> game_home_pts, game_away_pts;
     std::vector<Matchup> game_matchup;  // precomputed: the probabilities never change
+    std::vector<MatchupThresholds> game_thresholds;  // the same, as integer thresholds (fast mode)
 
     // strength of record (committee rule "sor")
     double bench_rating = 0.0;
@@ -59,7 +60,10 @@ struct League {
     const std::int32_t* conf_members(std::int32_t c) const { return members.data() + member_start[c]; }
 
     // Throws if the league has fewer than 12 FBS teams (the CFP field needs 12).
+    // Game parameters come from the snapshot's meta (GameParams::from_meta)
+    // unless given.
     static League from_snapshot(const Snapshot& snap);
+    static League from_snapshot(const Snapshot& snap, const GameParams& params);
 };
 
 // Standard normal CDF, written exactly as season_ref.phi.

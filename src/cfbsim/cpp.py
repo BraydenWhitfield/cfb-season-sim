@@ -261,6 +261,52 @@ def dump_league(snapshot: str | Path, workdir: Path) -> dict:
     return json.loads(out.read_text(encoding="utf-8"))
 
 
+# ---------------------------------------------------------------- fast mode
+
+def read_counts_csv(path: Path) -> dict:
+    """Raw tallies from `cfbsim --counts`: team names, n_sims, and one int64 array per column."""
+    import csv
+
+    import numpy as np
+
+    with open(path, newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    out = {"team": [r["team"] for r in rows], "n_sims": int(rows[0]["n_sims"])}
+    for col in ("wins_sum", "wins_sq_sum") + COUNT_FIELDS[1:]:
+        out[col] = np.array([int(r[col]) for r in rows], dtype=np.int64)
+    return out
+
+
+def run_sims(snapshot: str | Path, n_sims: int, workdir: Path, seed: int = 1, rule: str = "sor",
+             threads: int = 0, chunk: int = 256, home_field: float | None = None,
+             season_out: bool = False) -> dict:
+    """Fast mode: run `cfbsim --sims` and read back its outputs.
+
+    Returns {"counts": read_counts_csv(...), "counts_path": Path, "timing": dict,
+    "odds": Path, "seasons": read_season_results(...) if season_out}."""
+    workdir = Path(workdir)
+    workdir.mkdir(parents=True, exist_ok=True)
+    tag = f"{n_sims}_{seed}_{rule}_{threads}_{chunk}_{home_field}"
+    paths = {k: workdir / f"{k}_{tag}.{ext}" for k, ext in
+             (("counts", "csv"), ("odds", "csv"), ("timing", "json"), ("seasons", "bin"))}
+    args = ["--snapshot", str(snapshot), "--sims", str(n_sims), "--seed", str(seed), "--rule", rule,
+            "--threads", str(threads), "--chunk", str(chunk), "--counts", str(paths["counts"]),
+            "--odds", str(paths["odds"]), "--timing", str(paths["timing"])]
+    if home_field is not None:
+        args += ["--home-field", repr(float(home_field))]
+    if season_out:
+        args += ["--season-out", str(paths["seasons"])]
+    r = run(args)
+    if r.returncode != 0:
+        raise RuntimeError(f"cfbsim --sims failed: {r.stderr.strip()}")
+    out = {"counts": read_counts_csv(paths["counts"]), "counts_path": paths["counts"],
+           "timing": json.loads(paths["timing"].read_text(encoding="utf-8")),
+           "odds": paths["odds"]}
+    if season_out:
+        out["seasons"] = read_season_results(paths["seasons"])
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=["build", "info"])

@@ -4,6 +4,7 @@
 #include <numeric>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace cfb {
 
@@ -21,7 +22,7 @@ void pct(std::int64_t w, std::int64_t g, std::int64_t& num, std::int64_t& den) {
 
 // ---- 1-2. regular season and records (season_ref.regular_season, compute_records)
 template <class Draws>
-void regular_season(const League& lg, const Draws& draws, SeasonWork& w) {
+void regular_season(const League& lg, Draws& draws, SeasonWork& w) {
     std::fill(w.wins.begin(), w.wins.end(), 0);
     std::fill(w.losses.begin(), w.losses.end(), 0);
     std::fill(w.conf_wins.begin(), w.conf_wins.end(), 0);
@@ -34,7 +35,7 @@ void regular_season(const League& lg, const Draws& draws, SeasonWork& w) {
             hp = lg.game_home_pts[g];
             ap = lg.game_away_pts[g];
         } else {
-            const GameResult r = draws.regular(g, lg.game_matchup[g]);
+            const GameResult r = draws.regular(g);
             hp = r.home_pts;
             ap = r.away_pts;
         }
@@ -186,7 +187,7 @@ SeasonWork::SeasonWork(const League& lg)
       ranking(lg.n_fbs), is_champion(lg.n_teams), in_field(lg.n_teams) {}
 
 template <class Draws>
-void simulate_season(const League& lg, const Draws& draws, Rule rule, SeasonWork& w, SeasonOutcome& out) {
+void simulate_season(const League& lg, Draws& draws, Rule rule, SeasonWork& w, SeasonOutcome& out) {
     for (std::int32_t t = 0; t < lg.n_teams; ++t) w.tiebreak[t] = draws.tiebreak(t);
 
     // 1-2. Regular season and records.
@@ -231,12 +232,15 @@ void simulate_season(const League& lg, const Draws& draws, Rule rule, SeasonWork
     out.champion = out.seeds[game(10, sf[0], sf[1], true) - 1];
 }
 
-template void simulate_season<ExactSeasonDraws>(const League&, const ExactSeasonDraws&, Rule, SeasonWork&,
-                                                SeasonOutcome&);
+template void simulate_season<ExactSeasonDraws>(const League&, ExactSeasonDraws&, Rule, SeasonWork&, SeasonOutcome&);
+template void simulate_season<FastSeasonDraws>(const League&, FastSeasonDraws&, Rule, SeasonWork&, SeasonOutcome&);
 
 void Counts::add(const SeasonOutcome& o) {
     ++n_sims;
-    for (std::size_t t = 0; t < o.reg_wins.size(); ++t) wins_sum[t] += o.reg_wins[t];
+    for (std::size_t t = 0; t < o.reg_wins.size(); ++t) {
+        wins_sum[t] += o.reg_wins[t];
+        wins_sq_sum[t] += std::int64_t{o.reg_wins[t]} * o.reg_wins[t];
+    }
     for (std::int32_t t : o.finalists) {
         if (t >= 0) ++made_ccg[t];
     }
@@ -248,6 +252,16 @@ void Counts::add(const SeasonOutcome& o) {
         if (s < kByes) ++bye[o.seeds[s]];
     }
     ++title[o.champion];
+}
+
+void Counts::merge(const Counts& o) {
+    n_sims += o.n_sims;
+    for (auto [mine, theirs] : {std::pair{&wins_sum, &o.wins_sum}, std::pair{&made_ccg, &o.made_ccg},
+                                std::pair{&conf_champ, &o.conf_champ}, std::pair{&cfp, &o.cfp},
+                                std::pair{&bye, &o.bye}, std::pair{&title, &o.title},
+                                std::pair{&wins_sq_sum, &o.wins_sq_sum}}) {
+        for (std::size_t t = 0; t < mine->size(); ++t) (*mine)[t] += (*theirs)[t];
+    }
 }
 
 }  // namespace cfb
