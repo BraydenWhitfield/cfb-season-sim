@@ -102,6 +102,11 @@ struct ExactSeasonDraws {
 // Feeding u * 2^-32 for the same numbers to season_ref.simulate_season gives
 // identical seasons (tests/test_cpp_fast.py), because integer thresholds make
 // exactly the decisions the double comparisons would.
+//
+// CPU only: hidden from nvcc, which would otherwise instantiate the CFB_HD
+// play_game_t with these host lambdas and warn. The GPU has its own twin,
+// GpuDraws (cpp/cuda/season_gpu.cuh).
+#if !defined(__CUDACC__)
 class FastSeasonDraws {
 public:
     FastSeasonDraws(const League& lg, std::uint64_t seed, std::uint64_t season)
@@ -141,5 +146,6 @@ private:
     std::int32_t n_reg_;
     std::array<std::uint32_t, 64> reg_{};
 };
+#endif  // !__CUDACC__
 
 }  // namespace cfb

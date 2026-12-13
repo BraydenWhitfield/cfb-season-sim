@@ -313,26 +313,37 @@ def read_counts_csv(path: Path) -> dict:
 
 def run_sims(snapshot: str | Path, n_sims: int, workdir: Path, seed: int = 1, rule: str = "sor",
              threads: int = 0, chunk: int = 256, home_field: float | None = None,
-             season_out: bool = False) -> dict:
-    """Fast mode: run `cfbsim --sims` and read back its outputs.
+             season_out: bool = False, impl: str = "cpp", block: int | None = None,
+             batch: int | None = None, extra_args: tuple[str, ...] = ()) -> dict:
+    """Fast mode: run `cfbsim --sims` (impl "cpp") or `cfbsim_cuda --sims`
+    (impl "cuda") and read back its outputs. threads/chunk apply to the CPU,
+    block/batch to the GPU; both give the same seasons for the same seed.
 
     Returns {"counts": read_counts_csv(...), "counts_path": Path, "timing": dict,
     "odds": Path, "seasons": read_season_results(...) if season_out}."""
     workdir = Path(workdir)
     workdir.mkdir(parents=True, exist_ok=True)
-    tag = f"{n_sims}_{seed}_{rule}_{threads}_{chunk}_{home_field}"
+    tag = f"{impl}_{n_sims}_{seed}_{rule}_{threads}_{chunk}_{block}_{batch}_{home_field}"
     paths = {k: workdir / f"{k}_{tag}.{ext}" for k, ext in
              (("counts", "csv"), ("odds", "csv"), ("timing", "json"), ("seasons", "bin"))}
     args = ["--snapshot", str(snapshot), "--sims", str(n_sims), "--seed", str(seed), "--rule", rule,
-            "--threads", str(threads), "--chunk", str(chunk), "--counts", str(paths["counts"]),
-            "--odds", str(paths["odds"]), "--timing", str(paths["timing"])]
+            "--counts", str(paths["counts"]), "--odds", str(paths["odds"]), "--timing", str(paths["timing"])]
+    if impl == "cpp":
+        args += ["--threads", str(threads), "--chunk", str(chunk)]
+    elif impl == "cuda":
+        args += ["--block", str(block)] if block is not None else []
+        args += ["--batch", str(batch)] if batch is not None else []
+    else:
+        raise ValueError(f"unknown impl {impl!r}")
     if home_field is not None:
         args += ["--home-field", repr(float(home_field))]
     if season_out:
         args += ["--season-out", str(paths["seasons"])]
-    r = run(args)
+    args += list(extra_args)
+    r = (run if impl == "cpp" else run_cuda)(args)
     if r.returncode != 0:
-        raise RuntimeError(f"cfbsim --sims failed: {r.stderr.strip()}")
+        name = "cfbsim" if impl == "cpp" else "cfbsim_cuda"
+        raise RuntimeError(f"{name} --sims failed: {r.stderr.strip()}")
     out = {"counts": read_counts_csv(paths["counts"]), "counts_path": paths["counts"],
            "timing": json.loads(paths["timing"].read_text(encoding="utf-8")),
            "odds": paths["odds"]}

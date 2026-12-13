@@ -2,8 +2,8 @@
 
 A second program, `cfbsim_cuda.exe`, built from the same CMake project as the
 C++ simulator and launched by the same benchmark harness. This page grows with
-each Phase 3 PR: the toolchain and a first kernel, then shared CPU/GPU code,
-Philox and the game model on the GPU.
+each Phase 3 PR: the toolchain and a first kernel, shared CPU/GPU code,
+Philox and the game model on the GPU, then the season kernel (fast mode).
 
 ## Toolchain
 
@@ -194,3 +194,126 @@ results, and an empty file works.
 |---|---|
 | `--fmad=true` (FMA contraction on the GPU) | only the two threshold tests (1,961 and 433 games differ); all random-draw tests still pass |
 | kernel reads the transposed draws with the file's layout | 11 tests |
+
+## Fast mode on the GPU: the season kernel
+
+```powershell
+build\cpp\cfbsim_cuda.exe --snapshot data\snapshots\2025_A_w00 --sims 1000000 --seed 1 `
+    --odds odds.csv --counts counts.csv --timing timing.json [--block 128] [--batch 65536] [--warmup 20000]
+```
+
+Same options and output files as `cfbsim --sims` (`--seed`, `--rule`,
+`--home-field`, `--odds`, `--counts`, `--season-out`, `--timing`, `--warmup`);
+`--threads`/`--chunk` are replaced by `--block` (seasons per block, a multiple
+of 32, default 128) and `--batch` (seasons per kernel launch, default 65,536).
+The snapshot is loaded and the League built by the C++ library on the host;
+only the seasons run on the GPU. Files: `cpp/cuda/league_gpu.cu` (League on
+the GPU), `season_gpu.cuh` (one season, device code), `run_gpu.cu` (kernel,
+tallies, batches).
+
+### Thread → season
+
+Season `s` of a launch covering seasons `first .. first+count-1` is run by
+thread `blockIdx.x * blockDim.x + threadIdx.x = s - first`, and reads Philox
+stream `(seed, s)` exactly like the C++ fast mode, so a season's result
+depends only on `(seed, s)`, never on the block size, the batch size, or the
+order in which blocks run. Threads past `count` in the last block stay
+inactive but still take part in the warp-wide sums (below).
+
+`season_gpu.cuh` is the device twin of `season.cpp`, step by step:
+
+- `GpuDraws` is `FastSeasonDraws`: the same slot layout (game `j` owns numbers
+  `j*73 .. j*73+72`, then one tiebreak number per team), regulation numbers
+  generated in one `fill`, overtime numbers only if tied, and the shared
+  `play_game_t` / `prepare_matchup` / `to_thresholds` from `game.hpp`.
+- `std::stable_sort` becomes an insertion sort. Insertion sort is stable, and
+  any two stable sorts with the same comparator and starting order produce the
+  same order, so standings and rankings are identical.
+- The tiebreak is compared as the raw `uint32` (C++ converts it to a double:
+  same order).
+- `season.hpp`'s host-only `FastSeasonDraws` is hidden from nvcc
+  (`#if !defined(__CUDACC__)`): its host lambdas would instantiate the
+  `CFB_HD` `play_game_t` and trigger warnings.
+
+### Memory layout
+
+| data | where | why |
+|---|---|---|
+| League tables (teams, members, games, precomputed game thresholds, SOR tables) | global memory, copied once; read-only | shared by every thread, like the League shared by the OpenMP threads; about 100 KB, so it stays in the 24 MB L2 |
+| `DeviceLeague` (sizes, `GameParams`, pointers to the tables) | kernel argument, `__grid_constant__` | kernel arguments live in constant memory (a broadcast when the whole warp reads the same field). `__grid_constant__` lets device functions take it by reference without copying it into each thread's local memory |
+| `SeasonScratch` (records, head-to-head counts, committee arrays, ranking, outcome) | a local variable of the kernel: **local memory**, 30,640 bytes per thread | private per thread but physically in DRAM, cached in L1/L2. A GPU thread can't allocate, so arrays have fixed maximum sizes (`league_gpu.cuh`: 256 teams, 192 FBS, 16 conferences of up to 32, 4,096 head-to-head cells), checked when the League is uploaded |
+| per-block tallies | shared memory, 7 x 256 x 4 bytes = 7 KB per block | on-chip, one copy per block |
+| totals | global memory, 64-bit | added to once per block |
+
+The kernel as built: 66 registers per thread, 30,640 bytes of local memory,
+7,168 bytes of shared memory; at 128 threads per block, 7 blocks fit on an SM
+(limited by registers: 7 x 128 x 66 rounds up to the 64K register file),
+58% theoretical occupancy. These are recorded in `--timing`.
+
+### Tallies without races
+
+Every season adds to its teams' counts, and thousands of threads update the
+same few hundred counters: the race from the OpenMP mutation test, at GPU
+scale. The kernel combines them in three levels:
+
+1. **Per block, in shared memory.** Each block zeroes its own tallies, then
+   `__syncthreads()` (a barrier: no thread continues until every thread of the
+   block has arrived) before any thread adds. 32-bit counters suffice: a block
+   holds at most 1,024 seasons.
+2. **Sparse events** (title game, conference title, CFP spot, bye, national
+   title: a few teams per season, different in each thread) use `atomicAdd` on
+   shared memory. An atomic read-add-write can't be interleaved with another,
+   so two threads adding to the same team never lose an increment.
+3. **Wins** touch every team every season, and the 32 threads of a warp handle
+   team `t` at the same moment: 32 atomics on one address would be serialized.
+   Instead `__reduce_add_sync(0xffffffff, wins)` adds the warp's 32 values in
+   one instruction (compute capability 8.0+) and lane 0 does a single atomic.
+   The full mask requires all 32 lanes, which is why blocks are multiples of
+   32 and inactive threads contribute 0 instead of returning early.
+4. After a second `__syncthreads()`, the block's threads add its tallies to the
+   global 64-bit totals, one `atomicAdd` per (field, team).
+
+Integer additions give the same total in any order, so **the results are
+identical for any block size, batch size, or block scheduling order**
+(tested), and the counts file is byte-identical to the C++ program's.
+
+### Batches (Windows watchdog)
+
+Windows stops a kernel that runs longer than about 2 s (`kernel_timeout: 1` in
+`--device-info`). The host launches `--batch` seasons at a time (default
+65,536, about 90 ms per launch), waits for each launch with a CUDA event
+(which also reports faults inside the kernel), and accumulates into the same
+global totals; tallies are copied back once at the end.
+
+### Results
+
+| check | result |
+|---|---|
+| every season (wins, finalists, champions, seeds, champion) vs C++ fast mode | identical: 2025 preseason both rules, 2025 week 15, 2025 option E, 2024 A and E week 15, home-field override, 3 synthetic tie-heavy leagues x 2 rules |
+| vs `season_ref` on the same Philox numbers | identical |
+| block sizes 32/64/128/256/512, batches of 1 to 65,536 | identical |
+| **1M seasons, seed 1: counts and odds files** | **byte-identical** to the committed C++ run (`bench/results/counts_cpp_2025_A_w00_1M.csv`, `odds_cpp_...`) |
+| `compare_odds` vs the NumPy 1M reference | pass, max \|z\| 3.70 < 4.36 (the same as C++, as it must be); power check with home field 3.5 fails |
+| compute-sanitizer racecheck, memcheck, synccheck, initcheck | 0 errors |
+
+**Speed (rough, not the benchmark):** 1M seasons in 1.44 s, about 695,000
+seasons/s (kernels 1.437 s of it), against 38,581 for C++ on 20 threads. The
+benchmark with the harness and the optimization rounds come in later PRs.
+
+**Mutation checks** (made on purpose, tests run, reverted):
+
+| change | caught by |
+|---|---|
+| race: CFP tally with a plain `+=` on shared memory instead of `atomicAdd` | 10 tests, including compute-sanitizer racecheck |
+| no `__syncthreads()` before the block adds its tallies to the totals | 9 tests (results differ; racecheck did not flag it at 256 seasons) |
+| every lane adds the warp's sum (no lane-0 guard): wins counted 32 times | 8 tests |
+| season number ignores the batch offset | block/batch invariance test |
+| committee ranking: random tiebreak higher-first | only the every-rating-tied league (added for this: elsewhere SOR and rating never tie exactly) |
+| conference standings: random tiebreak higher-first | 8 tests |
+| insertion sort made unstable (moves past equal keys) | **not caught, and cannot be**: every comparator ends with the random 32-bit tiebreak, so two teams compare equal only if their tiebreak numbers collide (about 2^-32 per pair); stability never comes into play |
+
+**Tests** (`tests/test_cuda_season.py`): everything in the table; counts add up
+(12 CFP spots, 4 byes, 9 champions per season); the every-rating-tied league
+(both rules); timing JSON fields; the odds
+CSV byte-identical to Python's writer; bad arguments; a league larger than the
+scratch limits rejected with a clear error.
