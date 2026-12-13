@@ -32,22 +32,29 @@ Git:
 ## Status (updated 2026-12-13)
 
 Phases 1-3 are complete: Python/NumPy, C++/OpenMP, and CUDA (kernel,
-verification, three optimization rounds). Remaining: PR 8 (CUDA benchmarks in
-the harness) and the README write-up.
+verification, three optimization rounds), and all three are benchmarked by the
+harness (PR 8). Remaining: the README write-up.
 
 Benchmark: 2025 preseason snapshot `2025_A_w00` (878 games/season), rule `sor`,
 i7-13800H + RTX 4050 Laptop GPU (6 GB, cc 8.9, 20 SMs), plugged in, median of
-repeats. Details: docs/benchmarks.md (CPU), docs/cuda.md (GPU).
+repeats. Details: docs/benchmarks.md (all versions, size sweep, plot),
+docs/cuda.md (GPU design and optimization rounds).
 
 | Version | Seasons/s | vs NumPy |
 |---|---|---|
 | NumPy baseline (1 thread, pinned) | 2,066 | 1.0x |
 | C++ single thread (pinned) | 3,716 | 1.8x |
 | C++ + OpenMP, 20 threads, 1M seasons | 38,581 | 18.7x |
-| CUDA, after 3 optimization rounds, 1M seasons | ~867,000 | ~420x |
+| CUDA end-to-end, 1M seasons (harness) | 863,911 | 418x (22.4x C++) |
+| CUDA kernel-only, same runs | 865,341 | 419x |
 
-The CUDA number comes from the round-3 A/B run (`tools/ncu_report.py ab`), not
-yet from the harness; PR 8 measures it with `bench/run_bench.py`.
+CPU rows are each version's best sustained median; the same-session size sweep
+(1k-10M, `bench/plot_throughput.py`) ran the CPU versions slower (NumPy 1,895,
+C++ 37,297 at 1M), so it gives 456x / 23.2x. Headline speedups use the
+conservative figures. CUDA end-to-end = setup + launches + tally download
+after load and warm-up; overhead outside the kernels is ~2 ms per 1M seasons.
+Laptop GPU wake-up adds 0.1-1.6 s to a process's first CUDA call (depends on
+idle time); reported as cold start, not in the throughput numbers.
 
 Phase 1 decisions:
 - Possession-level game model; ratings option A (prior-year SP+, shrunk) for
@@ -151,8 +158,4 @@ Future work (documented in docs/cuda.md, not done):
 - Single-thread C++ tuning (branchy possession loop, Philox cost).
 
 Next steps:
-1. PR 8: CUDA in the harness (`bench/run_bench.py --impl cuda`), the size sweep
-   (above), a NumPy vs C++ vs CUDA throughput plot, docs/benchmarks.md with
-   time, seasons/s and hardware for every version, and this table updated from
-   the harness numbers.
-2. README write-up of the whole project.
+1. README write-up of the whole project (plot: docs/img/throughput.png).

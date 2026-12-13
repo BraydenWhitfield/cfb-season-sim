@@ -1,0 +1,444 @@
+{
+  "timestamp": "20261213-154659",
+  "implementation": "cuda",
+  "machine": {
+    "cpu": "13th Gen Intel(R) Core(TM) i7-13800H",
+    "cores_physical": 14,
+    "cores_logical": 20,
+    "cpu_max_mhz": 2900,
+    "ram_gib": 31.8,
+    "gpu": "NVIDIA GeForce RTX 4050 Laptop GPU, 591.55",
+    "os": "Windows-11-10.0.26300-SP0",
+    "python": "3.13.15",
+    "numpy": "2.5.5",
+    "blas": "scipy-openblas 0.3.34.237.2",
+    "plugged_in": true,
+    "power_plan": "Balanced",
+    "commit": "114c312",
+    "dirty": false,
+    "cpp_build": {
+      "compiler": "MSVC 19.44.35230.0",
+      "build_type": "Release",
+      "cxx_flags": "/DWIN32 /D_WINDOWS /EHsc /O2 /Ob2 /DNDEBUG /W4 /permissive- /utf-8 /fp:precise -openmp"
+    },
+    "cuda": {
+      "build": {
+        "nvcc_version": "13.1.115",
+        "cuda_architectures": "89",
+        "cuda_flags": "-D_WINDOWS -Xcompiler=\" /EHsc\" -Xcompiler=\"-O2 -Ob2\" -DNDEBUG --fmad=false -lineinfo -Xcompiler=/W4,/utf-8,/fp:precise,/wd4211",
+        "host_compiler_id": "MSVC",
+        "host_compiler_version": "19.44.35230.0",
+        "build_type": "Release"
+      },
+      "device": {
+        "device": 0,
+        "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+        "driver_cuda_version": 13010,
+        "runtime_cuda_version": 13010,
+        "compute_capability_major": 8,
+        "compute_capability_minor": 9,
+        "multiprocessors": 20,
+        "warp_size": 32,
+        "max_threads_per_block": 1024,
+        "max_threads_per_sm": 1536,
+        "max_blocks_per_sm": 24,
+        "registers_per_sm": 65536,
+        "registers_per_block": 65536,
+        "shared_mem_per_sm": 102400,
+        "shared_mem_per_block": 49152,
+        "shared_mem_per_block_optin": 101376,
+        "l2_cache_bytes": 25165824,
+        "constant_mem_bytes": 65536,
+        "global_mem_bytes": 6438846464,
+        "memory_bus_width_bits": 96,
+        "clock_khz": 2130000,
+        "memory_clock_khz": 8001000,
+        "fp32_to_fp64_ratio": 64,
+        "kernel_timeout": 1
+      }
+    }
+  },
+  "snapshot": "2025_A_w00",
+  "rule": "sor",
+  "seed": 1,
+  "pinned_cpu": 0,
+  "measurements": [
+    {
+      "suite": "sweep",
+      "sims": 1000,
+      "batch": 262144,
+      "threads": null,
+      "chunk": null,
+      "schedule": null,
+      "times_s": [
+        0.0145257,
+        0.013386200000000001,
+        0.013622200000000001,
+        0.013812,
+        0.0158808
+      ],
+      "wall_s": [
+        1.8451447999977972,
+        1.7431749000097625,
+        1.759815500001423,
+        1.7582297999761067,
+        1.8361154000158422
+      ],
+      "median_s": 0.013812,
+      "min_s": 0.013386200000000001,
+      "max_s": 0.0158808,
+      "repeats": 5,
+      "seasons_per_s": 72400.81088908196,
+      "peak_mem_mib": 113,
+      "load_seconds": 0.0039055,
+      "stages": null,
+      "kernel_s": [
+        0.012595199584960937,
+        0.01255116844177246,
+        0.012507007598876954,
+        0.012559359550476074,
+        0.012632063865661621
+      ],
+      "kernel_median_s": 0.012559359550476074,
+      "kernel_seasons_per_s": 79621.89441117593,
+      "setup_s": 0.0029296,
+      "block": 128,
+      "launches": 1,
+      "registers": 64,
+      "occupancy": 0.6666666666666666,
+      "gpu": "NVIDIA GeForce RTX 4050 Laptop GPU"
+    },
+    {
+      "suite": "sweep",
+      "sims": 10000,
+      "batch": 262144,
+      "threads": null,
+      "chunk": null,
+      "schedule": null,
+      "times_s": [
+        0.0204878,
+        0.0202611,
+        0.020159200000000002,
+        0.0199844,
+        0.0203876
+      ],
+      "wall_s": [
+        1.731804100010777,
+        1.7370003999967594,
+        1.7439694000058807,
+        1.745074400008889,
+        1.7978126000089105
+      ],
+      "median_s": 0.0202611,
+      "min_s": 0.0199844,
+      "max_s": 0.0204878,
+      "repeats": 5,
+      "seasons_per_s": 493556.61834747373,
+      "peak_mem_mib": 113.015625,
+      "load_seconds": 0.0022161,
+      "stages": null,
+      "kernel_s": [
+        0.01919385528564453,
+        0.019096319198608398,
+        0.019122079849243166,
+        0.019171327590942384,
+        0.019109888076782225
+      ],
+      "kernel_median_s": 0.019122079849243166,
+      "kernel_seasons_per_s": 522955.6658501136,
+      "setup_s": 0.0010886,
+      "block": 128,
+      "launches": 1,
+      "registers": 64,
+      "occupancy": 0.6666666666666666,
+      "gpu": "NVIDIA GeForce RTX 4050 Laptop GPU"
+    },
+    {
+      "suite": "sweep",
+      "sims": 100000,
+      "batch": 262144,
+      "threads": null,
+      "chunk": null,
+      "schedule": null,
+      "times_s": [
+        0.121817,
+        0.1232344,
+        0.1247669
+      ],
+      "wall_s": [
+        1.9823753999953624,
+        1.876489699992817,
+        1.9327695000101812
+      ],
+      "median_s": 0.1232344,
+      "min_s": 0.121817,
+      "max_s": 0.1247669,
+      "repeats": 3,
+      "seasons_per_s": 811461.7347104381,
+      "peak_mem_mib": 112.94921875,
+      "load_seconds": 0.0024903,
+      "stages": null,
+      "kernel_s": [
+        0.1195868148803711,
+        0.12217855834960938,
+        0.12291072082519532
+      ],
+      "kernel_median_s": 0.12217855834960938,
+      "kernel_seasons_per_s": 818474.2179871999,
+      "setup_s": 0.0015962,
+      "block": 128,
+      "launches": 1,
+      "registers": 64,
+      "occupancy": 0.6666666666666666,
+      "gpu": "NVIDIA GeForce RTX 4050 Laptop GPU"
+    },
+    {
+      "suite": "sweep",
+      "sims": 1000000,
+      "batch": 262144,
+      "threads": null,
+      "chunk": null,
+      "schedule": null,
+      "times_s": [
+        1.1575265,
+        1.1559307,
+        1.1619951
+      ],
+      "wall_s": [
+        2.90151200001128,
+        2.9643199000274763,
+        2.9523088000132702
+      ],
+      "median_s": 1.1575265,
+      "min_s": 1.1559307,
+      "max_s": 1.1619951,
+      "repeats": 3,
+      "seasons_per_s": 863911.107002734,
+      "peak_mem_mib": 112.984375,
+      "load_seconds": 0.0025092,
+      "stages": null,
+      "kernel_s": [
+        1.1556135559082032,
+        1.1535133361816405,
+        1.1609638214111329
+      ],
+      "kernel_median_s": 1.1556135559082032,
+      "kernel_seasons_per_s": 865341.181649686,
+      "setup_s": 0.0006159,
+      "block": 128,
+      "launches": 4,
+      "registers": 64,
+      "occupancy": 0.6666666666666666,
+      "gpu": "NVIDIA GeForce RTX 4050 Laptop GPU"
+    },
+    {
+      "suite": "sweep",
+      "sims": 10000000,
+      "batch": 262144,
+      "threads": null,
+      "chunk": null,
+      "schedule": null,
+      "times_s": [
+        11.6713751,
+        11.7739212,
+        11.7377168
+      ],
+      "wall_s": [
+        13.421990700007882,
+        13.575102100003278,
+        13.55595350000658
+      ],
+      "median_s": 11.7377168,
+      "min_s": 11.6713751,
+      "max_s": 11.7739212,
+      "repeats": 3,
+      "seasons_per_s": 851954.4448371766,
+      "peak_mem_mib": 112.93359375,
+      "load_seconds": 0.0023598,
+      "stages": null,
+      "kernel_s": [
+        11.666512626647952,
+        11.768865482330321,
+        11.732456771850584
+      ],
+      "kernel_median_s": 11.732456771850584,
+      "kernel_seasons_per_s": 852336.4027211054,
+      "setup_s": 0.0007632,
+      "block": 128,
+      "launches": 39,
+      "registers": 64,
+      "occupancy": 0.6666666666666666,
+      "gpu": "NVIDIA GeForce RTX 4050 Laptop GPU"
+    },
+    {
+      "suite": "single",
+      "sims": 1000000,
+      "batch": 262144,
+      "threads": null,
+      "chunk": null,
+      "schedule": null,
+      "times_s": [
+        1.1660793
+      ],
+      "wall_s": [
+        2.984909399994649
+      ],
+      "median_s": 1.1660793,
+      "min_s": 1.1660793,
+      "max_s": 1.1660793,
+      "repeats": 1,
+      "seasons_per_s": 857574.6092053945,
+      "peak_mem_mib": 112.97265625,
+      "load_seconds": 0.0033983,
+      "stages": null,
+      "kernel_s": [
+        1.1640903778076173
+      ],
+      "kernel_median_s": 1.1640903778076173,
+      "kernel_seasons_per_s": 859039.8297796637,
+      "setup_s": 0.0014255,
+      "block": 128,
+      "launches": 4,
+      "registers": 64,
+      "occupancy": 0.6666666666666666,
+      "gpu": "NVIDIA GeForce RTX 4050 Laptop GPU"
+    },
+    {
+      "suite": "cold-start",
+      "sims": 1000,
+      "batch": 262144,
+      "threads": null,
+      "chunk": null,
+      "schedule": null,
+      "times_s": [
+        0.0377934,
+        0.0379369,
+        0.0378355,
+        0.0385843,
+        0.0374817
+      ],
+      "wall_s": [
+        1.6969107000040822,
+        1.7296839999908116,
+        1.7098201000189874,
+        1.7185004999919329,
+        1.7021479000104591
+      ],
+      "median_s": 0.0378355,
+      "min_s": 0.0374817,
+      "max_s": 0.0385843,
+      "repeats": 5,
+      "seasons_per_s": 26430.204437631324,
+      "peak_mem_mib": 112.953125,
+      "load_seconds": 0.0033526,
+      "stages": null,
+      "kernel_s": [
+        0.036931583404541016,
+        0.036863998413085936,
+        0.036759552001953126,
+        0.03749568176269531,
+        0.03658137512207031
+      ],
+      "kernel_median_s": 0.036863998413085936,
+      "kernel_seasons_per_s": 27126.737278857447,
+      "setup_s": 0.0007265,
+      "block": 128,
+      "launches": 1,
+      "registers": 64,
+      "occupancy": 0.6666666666666666,
+      "gpu": "NVIDIA GeForce RTX 4050 Laptop GPU"
+    },
+    {
+      "suite": "cold-start",
+      "sims": 10000,
+      "batch": 262144,
+      "threads": null,
+      "chunk": null,
+      "schedule": null,
+      "times_s": [
+        0.0454538,
+        0.0424819,
+        0.048518500000000006,
+        0.044784399999999995,
+        0.045192399999999994
+      ],
+      "wall_s": [
+        1.7307098000019323,
+        1.7061610000091605,
+        1.7275213999964762,
+        1.7129890999931376,
+        1.7729767999844626
+      ],
+      "median_s": 0.045192399999999994,
+      "min_s": 0.0424819,
+      "max_s": 0.048518500000000006,
+      "repeats": 5,
+      "seasons_per_s": 221276.1437763872,
+      "peak_mem_mib": 112.99609375,
+      "load_seconds": 0.0049726,
+      "stages": null,
+      "kernel_s": [
+        0.04403507232666016,
+        0.041675777435302735,
+        0.04591206359863281,
+        0.043815937042236325,
+        0.04348108673095703
+      ],
+      "kernel_median_s": 0.043815937042236325,
+      "kernel_seasons_per_s": 228227.45957391054,
+      "setup_s": 0.001419,
+      "block": 128,
+      "launches": 1,
+      "registers": 64,
+      "occupancy": 0.6666666666666666,
+      "gpu": "NVIDIA GeForce RTX 4050 Laptop GPU"
+    },
+    {
+      "suite": "cold-start",
+      "sims": 100000,
+      "batch": 262144,
+      "threads": null,
+      "chunk": null,
+      "schedule": null,
+      "times_s": [
+        0.1482047,
+        0.14924679999999999,
+        0.15024240000000003
+      ],
+      "wall_s": [
+        1.8263923000195064,
+        1.824692500027595,
+        1.8963529999891762
+      ],
+      "median_s": 0.14924679999999999,
+      "min_s": 0.1482047,
+      "max_s": 0.15024240000000003,
+      "repeats": 3,
+      "seasons_per_s": 670031.1162450385,
+      "peak_mem_mib": 112.94140625,
+      "load_seconds": 0.0037341,
+      "stages": null,
+      "kernel_s": [
+        0.14723379516601562,
+        0.147704833984375,
+        0.1480017852783203
+      ],
+      "kernel_median_s": 0.147704833984375,
+      "kernel_seasons_per_s": 677025.9124395247,
+      "setup_s": 0.0019521,
+      "block": 128,
+      "launches": 1,
+      "registers": 64,
+      "occupancy": 0.6666666666666666,
+      "gpu": "NVIDIA GeForce RTX 4050 Laptop GPU"
+    }
+  ],
+  "identical_to_cpp_counts": true,
+  "statistical_check": {
+    "passed": true,
+    "max_abs_z": 3.701576699908421,
+    "z_crit": 4.3586117995926426,
+    "n_tests": 764,
+    "summary": "764 tests (52 skipped: event never seen), Bonferroni cutoff |z| < 4.36 (family-wise alpha 0.01)\nz mean +0.025 (expect ~0), SD 0.958 (expect ~1), |z| > 1.96: 3.9% (expect ~5%)\nmax |z| = 3.70\nlargest differences:\n  Liberty                p_bye     ref 0.001145  cand 0.001329  z -3.70\n  North Carolina         mean_wins ref 7.001396  cand 7.007915  z -2.90\n  Oregon                 p_cfp     ref 0.604149  cand 0.605990  z -2.66\n  Houston                p_bye     ref 0.000023  cand 0.000044  z -2.57\n  Arizona State          p_ccg     ref 0.184429  cand 0.183025  z +2.56\nPASS: statistically the same"
+  }
+}
