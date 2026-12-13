@@ -19,6 +19,10 @@ ROOT = Path(__file__).resolve().parents[1]
 # Reference data-viz palette: categorical slots 1-3 (pass the all-pairs
 # color-vision checks), text inks and a recessive grid, light surface.
 SURFACE, TEXT, TEXT_2, GRID = "#ffffff", "#191919", "#666666", "#e6e6e6"
+# The same definition as the README (keep the two in step).
+END_TO_END = ("CUDA end-to-end includes GPU memory allocation and league upload, every kernel launch "
+              "and the result download;\nit excludes the snapshot load and CUDA context creation "
+              "(cold start, reported separately).")
 SERIES = {"numpy": ("NumPy (1 thread)", "#257de0"),
           "cpp": ("C++ + OpenMP (20 threads)", "#f47230"),
           "cuda": ("CUDA end-to-end", "#00b894")}
@@ -61,7 +65,7 @@ def plot(data: dict[str, list[dict]], out: Path) -> None:
         lines.append((x, y, name, color, "-"))
         if impl == "cuda" and all(r.get("kernel_s") for r in rows):
             yk = [int(r["sims"]) / float(r["kernel_s"]) for r in rows]
-            lines.append((x, yk, "CUDA kernel-only", color, "--"))
+            lines.append((x, yk, "CUDA kernel-only (dashed)", color, "--"))
     for x, y, name, color, style in lines:
         ax.plot(x, y, style, color=color, linewidth=2, marker="o", markersize=6,
                 markeredgecolor=SURFACE, markeredgewidth=1.5, label=name, zorder=3)
@@ -101,10 +105,10 @@ def plot(data: dict[str, list[dict]], out: Path) -> None:
         for i, (x, y, name, color) in enumerate(g):
             ly = mid * GAP ** (i - (len(g) - 1) / 2)
             ax.annotate(name, xy=(x, y), xytext=(x * 1.3, ly), color=TEXT, fontsize=9, va="center")
-    ax.legend(frameon=False, fontsize=9, labelcolor=TEXT, loc="center right", bbox_to_anchor=(0.97, 0.3), handlelength=3.5)
-    fig.text(0.01, 0.01, "i7-13800H + RTX 4050 Laptop GPU, plugged in; median of repeats. "
-             "End-to-end excludes snapshot load and one-time start-up.", color=TEXT_2, fontsize=7.5)
-    fig.tight_layout(rect=(0, 0.03, 1, 1))
+    # No legend: every line is named at its end (CUDA kernel-only is the dashed one).
+    fig.text(0.01, 0.01, "i7-13800H + RTX 4050 Laptop GPU, plugged in; median of repeats.\n" + END_TO_END,
+             color=TEXT_2, fontsize=7.5, va="bottom")
+    fig.tight_layout(rect=(0, 0.06, 1, 1))
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, facecolor=SURFACE)
     print(f"wrote {out}")
