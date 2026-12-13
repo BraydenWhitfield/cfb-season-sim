@@ -134,7 +134,7 @@ Preseason odds from last year's ratings, compared with what happened
   judgment, and some multi-team tiebreakers are left out.
 - **Future work:** a partial selection instead of a full committee sort
   (in C++ and CUDA, to keep the comparison fair); transfer-portal rating
-  adjustments from my CFB Moneyball project; odds for the 2026 season.
+  adjustments from my [CFB Moneyball](https://github.com/BraydenWhitfield/cfb-moneyball) project; odds for the 2026 season.
 
 ## Reproduce
 
