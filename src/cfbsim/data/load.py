@@ -9,6 +9,8 @@ Team ids index the team_* arrays; FBS teams are ids 0..n_fbs-1.
 Conference ids index the conf_* arrays; non-FBS teams have team_conf == -1.
 Unplayed games have played == False and scores of -1.
 actual.json is deliberately NOT loaded here (validation data only).
+save_snapshot() writes a Snapshot back to a folder (for modified or synthetic
+leagues handed to the C++ program).
 """
 
 from __future__ import annotations
@@ -106,3 +108,40 @@ def load_snapshot(path: str | Path) -> Snapshot:
         game_played=_b(g["played"]), game_home_pts=_i(g["home_pts"]),
         game_away_pts=_i(g["away_pts"]),
     )
+
+
+def save_snapshot(snap: Snapshot, path: str | Path) -> Path:
+    """Write a Snapshot back to a folder (inverse of load_snapshot).
+
+    Used to hand modified or synthetic leagues to the C++ program, which reads
+    snapshot folders. Floats are written with repr() so they read back exactly.
+    The `conference` and `rating_source` columns are informational: the name is
+    filled in from conf_name and the source is left empty."""
+    path = Path(path)
+    path.mkdir(parents=True, exist_ok=True)
+    f = lambda x: repr(float(x))
+    b = lambda x: "1" if x else "0"
+
+    def write(name, header, rows):
+        with open(path / name, "w", newline="", encoding="utf-8") as fh:
+            w = csv.writer(fh, lineterminator="\n")
+            w.writerow(header)
+            w.writerows(rows)
+
+    write("teams.csv", ["team_id", "name", "conference", "conf_id", "is_fbs", "off", "def", "st", "rating",
+                        "rating_source"],
+          [[i, snap.team_name[i], snap.conf_name[c] if c >= 0 else "", int(c), b(snap.team_is_fbs[i]),
+            f(snap.team_off[i]), f(snap.team_def[i]), f(snap.team_st[i]), f(snap.team_rating[i]), ""]
+           for i, c in enumerate(snap.team_conf)])
+    write("conferences.csv", ["conf_id", "name", "is_conference", "has_ccg", "ccg_week", "ccg_neutral", "n_teams"],
+          [[i, snap.conf_name[i], b(snap.conf_is_conference[i]), b(snap.conf_has_ccg[i]),
+            int(snap.conf_ccg_week[i]), (b(snap.conf_ccg_neutral[i]) if snap.conf_has_ccg[i] else "-1"),
+            int(snap.conf_n_teams[i])] for i in range(snap.n_conf)])
+    write("games.csv", ["game_id", "cfbd_id", "week", "home_id", "away_id", "neutral", "conf_game", "played",
+                        "home_pts", "away_pts"],
+          [[g, g, int(snap.game_week[g]), int(snap.game_home[g]), int(snap.game_away[g]),
+            b(snap.game_neutral[g]), b(snap.game_conf[g]), b(snap.game_played[g]),
+            int(snap.game_home_pts[g]), int(snap.game_away_pts[g])] for g in range(snap.n_games)])
+    (path / "meta.json").write_text(json.dumps(snap.meta, indent=2, ensure_ascii=False) + "\n",
+                                    encoding="utf-8", newline="\n")
+    return path

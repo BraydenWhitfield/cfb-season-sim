@@ -193,6 +193,74 @@ def verify_games(params, home, away, neutral, draws, workdir: Path):
     return read_game_results(results)
 
 
+SEASON_DRAWS_MAGIC = b"CFBSDRW1"
+SEASON_RESULTS_MAGIC = b"CFBSRES1"
+COUNT_FIELDS = ("wins_sum", "made_ccg", "conf_champ", "cfp", "bye", "title")
+
+
+def write_season_draws(path: Path, league, season_draws) -> None:
+    """Write a list of season_ref.SeasonDraws for `cfbsim --verify-seasons`."""
+    import struct
+
+    import numpy as np
+
+    first = season_draws[0]
+    k = first.games.shape[1]
+    with open(path, "wb") as f:
+        f.write(struct.pack("<8s6i", SEASON_DRAWS_MAGIC, len(season_draws), league.n_games,
+                            league.n_conf, len(first.playoff), league.n_teams, k))
+        for d in season_draws:
+            for block in (d.games, d.ccg, d.playoff, d.tiebreak):
+                f.write(np.ascontiguousarray(block, dtype="<f8").tobytes())
+
+
+def read_season_results(path: Path) -> dict:
+    """Per-season outcomes and Counts tallies from `cfbsim --verify-seasons`.
+
+    Returns arrays reg_wins (S, n_teams), finalists (S, n_conf, 2), champions
+    (S, n_conf), cfp_seeds (S, 12), champion (S,), plus n_sims and the
+    COUNT_FIELDS tallies (n_teams,)."""
+    import numpy as np
+
+    data = Path(path).read_bytes()
+    if data[:8] != SEASON_RESULTS_MAGIC:
+        raise ValueError(f"{path}: not a season results file")
+    s, n_teams, n_conf, field = (int(x) for x in np.frombuffer(data, "<i4", 4, 8))
+    per = n_teams + 3 * n_conf + field + 1
+    seasons = np.frombuffer(data, "<i4", s * per, 24).reshape(s, per).astype(np.int64)
+    out, col = {}, 0
+    for name, width, shape in (("reg_wins", n_teams, (n_teams,)), ("finalists", 2 * n_conf, (n_conf, 2)),
+                               ("champions", n_conf, (n_conf,)), ("cfp_seeds", field, (field,)),
+                               ("champion", 1, ())):
+        out[name] = seasons[:, col:col + width].reshape((s, *shape))
+        col += width
+    tail = np.frombuffer(data, "<i8", 1 + 6 * n_teams, 24 + 4 * s * per)
+    out["n_sims"] = int(tail[0])
+    for i, name in enumerate(COUNT_FIELDS):
+        out[name] = tail[1 + i * n_teams:1 + (i + 1) * n_teams].copy()
+    return out
+
+
+def verify_seasons(snapshot: str | Path, league, season_draws, rule: str, workdir: Path) -> dict:
+    """Run the C++ season pipeline on exact SeasonDraws; returns read_season_results()."""
+    workdir = Path(workdir)
+    draws, results = workdir / "season_draws.bin", workdir / f"season_results_{rule}.bin"
+    write_season_draws(draws, league, season_draws)
+    r = run(["--snapshot", str(snapshot), "--verify-seasons", str(draws), "--rule", rule, "--out", str(results)])
+    if r.returncode != 0:
+        raise RuntimeError(f"cfbsim --verify-seasons failed: {r.stderr.strip()}")
+    return read_season_results(results)
+
+
+def dump_league(snapshot: str | Path, workdir: Path) -> dict:
+    """The C++ League's derived tables (selection week, SOR benchmark, members)."""
+    out = Path(workdir) / "league.json"
+    r = run(["--snapshot", str(snapshot), "--dump-league", str(out)])
+    if r.returncode != 0:
+        raise RuntimeError(f"cfbsim --dump-league failed: {r.stderr.strip()}")
+    return json.loads(out.read_text(encoding="utf-8"))
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=["build", "info"])

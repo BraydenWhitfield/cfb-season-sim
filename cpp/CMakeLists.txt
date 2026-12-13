@@ -12,8 +12,13 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
 
-# Static C runtime: cfbsim.exe runs from any terminal without the MSVC DLLs.
-set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+# C runtime as a DLL (/MD, MSVC's default), not linked statically. The math
+# functions differ: the static library's erf() disagrees with the system's
+# ucrtbase.dll in the last bit for ~10% of inputs, and Python's math.erf is
+# ucrtbase's. Using the same DLL keeps the SOR benchmark bit-identical to
+# season_ref (docs/cpp.md). The runtime DLLs ship with Windows / the VC++
+# redistributable, which the Build Tools install.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
 
 if(MSVC)
   # /fp:precise is MSVC's default, stated explicitly because verification mode
@@ -36,6 +41,8 @@ add_library(cfbcore STATIC
   src/csv.cpp
   src/game.cpp
   src/json.cpp
+  src/league.cpp
+  src/season.cpp
   src/snapshot.cpp
   src/verify.cpp
 )
